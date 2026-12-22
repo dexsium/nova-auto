@@ -181,20 +181,21 @@ class Dashboard extends ConsumerWidget {
                                     size: 17,
                                   ),
                                   const SizedBox(width: 7),
-                                  Flexible(
-                                    flex: 2,
-                                    child: label(
-                                      [
-                                        'Под охраной',
-                                        'Снято с охраны',
-                                        'Тревога',
-                                        'Статус неизвестен',
-                                      ][status],
-                                      15,
-                                      color,
+                                  Expanded(
+                                    child: Align(
+                                      alignment: Alignment.centerLeft,
+                                      child: label(
+                                        [
+                                          'Под охраной',
+                                          'Снято с охраны',
+                                          'Тревога',
+                                          'Статус неизвестен',
+                                        ][status],
+                                        15,
+                                        color,
+                                      ),
                                     ),
                                   ),
-                                  const Spacer(),
                                   if (v.online)
                                     for (int i = 1; i <= 4; i++)
                                       Container(

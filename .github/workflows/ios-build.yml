@@ -8,6 +8,8 @@ permissions:
 jobs:
   build:
     runs-on: macos-26-intel
+    env:
+      BYPASS_PERMISSION_LOCATION_ALWAYS: '1'
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
@@ -32,4 +34,5 @@ jobs:
           name: NovaAuto-iOS
           path: NovaAuto-unsigned.ipa
           if-no-files-found: error
+
 

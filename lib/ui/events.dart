@@ -145,12 +145,13 @@ class _EventsPageState extends ConsumerState<EventsPage> {
         padding: const EdgeInsets.all(16),
         children: [
           DropdownButton<int>(
+            isExpanded: true,
             value: filter,
             items: [
               for (int i = -1; i < events.length; i++)
                 DropdownMenuItem(
                   value: i,
-                  child: Text(i < 0 ? 'Все события' : events[i]),
+                  child: label(i < 0 ? 'Все события' : events[i]),
                 ),
             ],
             onChanged: (v) => setState(() => filter = v!),
