@@ -1,0 +1,444 @@
+import 'common.dart';
+import 'controls.dart';
+import 'package:go_router/go_router.dart';
+
+class Dashboard extends ConsumerWidget {
+  const Dashboard({super.key});
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final c = ref.watch(provider), v = c.v, d = c.d;
+    final busy = c.pending != null;
+    final run = v.running;
+    final err = v.engine == Engine.error;
+    final start = c.pending?.action == Op.start;
+    final stop = c.pending?.action == Op.stop;
+    final status = v.online ? v.security.index : 3;
+    final color = [green, amber, red, muted][status];
+    final canStop = run && v.block(Op.stop) == null;
+    Future<void> send(Op a) async {
+      if (d['bio'] == true &&
+          [Op.disarm, Op.start, Op.stop].contains(a) &&
+          !await biometric()) {
+        if (context.mounted) message(context, 'Биометрия не подтверждена');
+        return;
+      }
+      final error = await c.send(a);
+      if (context.mounted && error != null) message(context, error);
+    }
+
+    return LayoutBuilder(
+      builder: (context, b) {
+        final w = b.maxWidth.clamp(0, 500).toDouble();
+        return SingleChildScrollView(
+          child: Center(
+            child: SizedBox(
+              width: w,
+              child: Column(
+                children: [
+                  SizedBox(
+                    height: w * .795,
+                    child: Stack(
+                      children: [
+                        Positioned.fill(
+                          child: DecoratedBox(
+                            decoration: const BoxDecoration(
+                              gradient: RadialGradient(
+                                center: Alignment(0, -.8),
+                                radius: 1.15,
+                                colors: [
+                                  Color(0xff32495c),
+                                  Color(0xff101e2b),
+                                  bg,
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                        Positioned(
+                          left: 0,
+                          right: 0,
+                          bottom: 0,
+                          height: w * 526 / 852,
+                          child: RepaintBoundary(
+                            child: ShaderMask(
+                              blendMode: BlendMode.dstIn,
+                              shaderCallback: (r) => const LinearGradient(
+                                begin: Alignment.topCenter,
+                                end: Alignment.bottomCenter,
+                                colors: [
+                                  Colors.transparent,
+                                  Colors.white,
+                                  Colors.white,
+                                  Colors.transparent,
+                                ],
+                                stops: [0, .12, .91, 1],
+                              ).createShader(r),
+                              child: Stack(
+                                fit: StackFit.expand,
+                                children: [
+                                  for (final part in [
+                                    'base',
+                                    'shadow',
+                                    'reflection',
+                                    'headlights',
+                                    'headlight_glow',
+                                  ])
+                                    AnimatedOpacity(
+                                      opacity:
+                                          part.startsWith('head') &&
+                                              !d['lights']
+                                          ? 0
+                                          : 1,
+                                      duration: Duration(
+                                        milliseconds:
+                                            MediaQuery.disableAnimationsOf(
+                                              context,
+                                            )
+                                            ? 0
+                                            : 500,
+                                      ),
+                                      child: Image.asset(
+                                        '$assets$part.webp',
+                                        fit: BoxFit.fill,
+                                      ),
+                                    ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                        Positioned(
+                          top: 5,
+                          left: 18,
+                          right: 16,
+                          child: Column(
+                            children: [
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: InkWell(
+                                      onTap: () => sheet(context, [
+                                        ListTile(
+                                          leading: const Icon(
+                                            Icons.check,
+                                            color: cyan,
+                                          ),
+                                          title: Text(d['Название']),
+                                          subtitle: Text('2013 • ${d['Цвет']}'),
+                                          onTap: () => Navigator.pop(context),
+                                        ),
+                                      ]),
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          Row(
+                                            children: [
+                                              label('N O V A   A U T O', 12),
+                                              const SizedBox(width: 12),
+                                              label('ДЕМО', 10, muted),
+                                            ],
+                                          ),
+                                          Row(
+                                            children: [
+                                              Flexible(
+                                                child: label(
+                                                  d['Название'],
+                                                  30,
+                                                  Colors.white,
+                                                  FontWeight.w800,
+                                                ),
+                                              ),
+                                              const SizedBox(width: 6),
+                                              const Icon(
+                                                CupertinoIcons.chevron_down,
+                                                size: 16,
+                                              ),
+                                            ],
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+                                  IconButton.outlined(
+                                    onPressed: () => context.push('/events'),
+                                    icon: Badge(
+                                      isLabelVisible: (d['logs'] as List).any(
+                                        (e) => !e['read'],
+                                      ),
+                                      child: const Icon(CupertinoIcons.bell),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              Row(
+                                children: [
+                                  Icon(
+                                    status == 1
+                                        ? CupertinoIcons.lock_open
+                                        : CupertinoIcons.lock_fill,
+                                    color: color,
+                                    size: 17,
+                                  ),
+                                  const SizedBox(width: 7),
+                                  Flexible(
+                                    child: label(
+                                      [
+                                        'Под охраной',
+                                        'Снято с охраны',
+                                        'Тревога',
+                                        'Статус неизвестен',
+                                      ][status],
+                                      15,
+                                      color,
+                                    ),
+                                  ),
+                                  const Spacer(),
+                                  if (v.online)
+                                    for (int i = 1; i <= 4; i++)
+                                      Container(
+                                        margin: const EdgeInsets.only(right: 2),
+                                        height: i * 3,
+                                        width: 2,
+                                        color: i <= d['signal']
+                                            ? Colors.white
+                                            : Colors.white24,
+                                      ),
+                                  label(
+                                    v.online
+                                        ? '  ${d['network']}'
+                                        : 'Нет связи',
+                                    12,
+                                  ),
+                                ],
+                              ),
+                            ],
+                          ),
+                        ),
+                        Positioned(
+                          bottom: 0,
+                          left: 12,
+                          right: 12,
+                          child: Center(
+                            child: AnimatedSwitcher(
+                              duration: const Duration(milliseconds: 300),
+                              child: v.opened.isEmpty
+                                  ? const SizedBox.shrink()
+                                  : ActionChip(
+                                      backgroundColor: const Color(0xe5382919),
+                                      side: const BorderSide(color: amber),
+                                      shape: const StadiumBorder(),
+                                      avatar: const Icon(
+                                        Icons.sensor_door_outlined,
+                                        color: amber,
+                                        size: 16,
+                                      ),
+                                      label: label(
+                                        v.opened.length > 1
+                                            ? 'Открыто несколько дверей'
+                                            : v.opened.first,
+                                        12,
+                                        amber,
+                                      ),
+                                      onPressed: () => sheet(context, [
+                                        for (final s in v.opened)
+                                          ListTile(title: Text(s)),
+                                      ]),
+                                    ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  SizedBox(
+                    height: 46,
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        label(
+                          !v.online
+                              ? 'Нет связи с автомобилем'
+                              : start
+                              ? (c.pending!.receipt == null
+                                    ? 'Отправка команды…'
+                                    : 'Запуск двигателя…')
+                              : stop
+                              ? 'Остановка двигателя…'
+                              : run
+                              ? '●  Двигатель работает'
+                              : err
+                              ? 'Не удалось запустить двигатель'
+                              : v.engine == Engine.unknown
+                              ? 'Состояние неизвестно'
+                              : 'Двигатель выключен',
+                          17,
+                          !v.online
+                              ? muted
+                              : start || stop
+                              ? amber
+                              : run
+                              ? green
+                              : err
+                              ? red
+                              : Colors.white,
+                          run ? FontWeight.w600 : FontWeight.normal,
+                        ),
+                        if (!v.online)
+                          label(
+                            'Последние данные • ${stamp(d['updated'])}',
+                            12,
+                            muted,
+                          )
+                        else if (run && v.stopAt != null)
+                          Countdown(v)
+                        else if (err)
+                          label(d['reason'] ?? '', 12, red),
+                      ],
+                    ),
+                  ),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                    children: [
+                      HoldButton(
+                        CupertinoIcons.lock,
+                        'Поставить на охрану',
+                        busy ? null : () => send(Op.arm),
+                        hold: false,
+                      ),
+                      HoldButton(
+                        run ? CupertinoIcons.stop : CupertinoIcons.power,
+                        run ? 'Остановить' : 'Запустить',
+                        busy || !v.online || run && !canStop
+                            ? null
+                            : () => send(run ? Op.stop : Op.start),
+                        large: true,
+                        busy: start || stop,
+                        color: !v.online || run && !canStop
+                            ? muted
+                            : run
+                            ? red
+                            : cyan,
+                      ),
+                      HoldButton(
+                        CupertinoIcons.lock_open,
+                        'Снять с охраны',
+                        busy ? null : () => send(Op.disarm),
+                        color: status == 1 ? amber : null,
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 5),
+                  label(
+                    !v.online
+                        ? 'Команды недоступны'
+                        : run && !canStop
+                        ? 'Дистанционная остановка недоступна'
+                        : run
+                        ? 'Удерживайте для остановки'
+                        : 'Удерживайте для запуска',
+                    13,
+                    muted,
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(15, 16, 15, 10),
+                    child: TelemetryCard(v),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+class TelemetryCard extends StatelessWidget {
+  final VehicleState v;
+  const TelemetryCard(this.v, {super.key});
+  @override
+  Widget build(BuildContext context) {
+    final d = v.data;
+    final f = v.fuel(d['tank'])!;
+    final color = f < .15
+        ? red
+        : f < .30
+        ? amber
+        : f < .50
+        ? Colors.lime
+        : cyan;
+    String temp(num t) => '${t > 0 ? '+' : ''}${t.round()} °C';
+    Widget metric(String s, String title, bool bad) => Expanded(
+      child: Column(
+        children: [
+          label(s, 20, bad ? red : Colors.white, FontWeight.w600),
+          label(title, 13, muted),
+        ],
+      ),
+    );
+    return panel(
+      Column(
+        children: [
+          Row(
+            children: [
+              Icon(Icons.local_gas_station_outlined, color: color),
+              const SizedBox(width: 8),
+              label('Топливо'),
+              const Spacer(),
+              label(
+                '${d['fuel']} л',
+                17,
+                color == red ? red : Colors.white,
+                FontWeight.bold,
+              ),
+            ],
+          ),
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 10),
+            child: TweenAnimationBuilder<double>(
+              tween: Tween(end: f),
+              duration: const Duration(milliseconds: 450),
+              builder: (_, value, child) => LinearProgressIndicator(
+                value: value,
+                minHeight: 7,
+                color: color,
+                backgroundColor: Colors.white12,
+                borderRadius: BorderRadius.circular(6),
+              ),
+            ),
+          ),
+          Row(
+            children: [
+              label('Запас хода', 15, muted),
+              const Spacer(),
+              label('${d['range'] ?? '≈ ${(d['fuel'] * 12).round()}'} км'),
+            ],
+          ),
+          const Divider(height: 24),
+          IntrinsicHeight(
+            child: Row(
+              children: [
+                metric(temp(d['temp']), 'Двигатель', d['temp'] > 105),
+                const VerticalDivider(),
+                metric(temp(d['inside']), 'Салон', false),
+                const VerticalDivider(),
+                metric('${decimal(d['volts'])} В', 'АКБ', d['volts'] < 11.8),
+              ],
+            ),
+          ),
+          const Divider(height: 24),
+          Row(
+            children: [
+              label('Пробег', 15),
+              const Spacer(),
+              label(
+                '${d['odo']?.toString().replaceAllMapped(RegExp(r'(\d)(?=(\d{3})+$)'), (m) => '${m[1]} ') ?? '—'} км',
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}

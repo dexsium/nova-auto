@@ -1,0 +1,31 @@
+name: iOS
+on: [workflow_dispatch, push]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.47.9'
+          channel: stable
+          cache: true
+      - run: flutter pub get
+      - run: dart format --set-exit-if-changed lib test
+      - run: flutter analyze
+      - run: flutter test
+      - run: |
+          pod --version
+          flutter build ios --release --no-codesign --build-number="$GITHUB_RUN_NUMBER"
+          mkdir Payload
+          cp -R build/ios/iphoneos/Runner.app Payload/
+          zip -qry NovaAuto-unsigned.ipa Payload
+          shasum -a 256 NovaAuto-unsigned.ipa
+      - uses: actions/upload-artifact@v4
+        with:
+          name: NovaAuto-iOS
+          path: NovaAuto-unsigned.ipa
+          if-no-files-found: error
