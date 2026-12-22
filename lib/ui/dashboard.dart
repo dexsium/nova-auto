@@ -57,7 +57,7 @@ class Dashboard extends ConsumerWidget {
                         Positioned(
                           left: 0,
                           right: 0,
-                          bottom: 0,
+                          bottom: 10,
                           height: w * 526 / 852,
                           child: RepaintBoundary(
                             child: ShaderMask(
@@ -71,7 +71,7 @@ class Dashboard extends ConsumerWidget {
                                   Colors.white,
                                   Colors.transparent,
                                 ],
-                                stops: [0, .12, .91, 1],
+                                stops: [.07, .16, .91, 1],
                               ).createShader(r),
                               child: Stack(
                                 fit: StackFit.expand,
@@ -225,7 +225,7 @@ class Dashboard extends ConsumerWidget {
                               child: v.opened.isEmpty
                                   ? const SizedBox.shrink()
                                   : ActionChip(
-                                      backgroundColor: const Color(0xe5382919),
+                                      visualDensity: VisualDensity.compact, materialTapTargetSize:MaterialTapTargetSize.shrinkWrap,backgroundColor: const Color(0xd5382919),
                                       side: const BorderSide(color: amber),
                                       shape: const StadiumBorder(),
                                       avatar: const Icon(
@@ -341,7 +341,7 @@ class Dashboard extends ConsumerWidget {
                     muted,
                   ),
                   Padding(
-                    padding: const EdgeInsets.fromLTRB(15, 16, 15, 10),
+                    padding: const EdgeInsets.fromLTRB(15, 13, 15, 4),
                     child: TelemetryCard(v),
                   ),
                 ],
@@ -415,7 +415,7 @@ class TelemetryCard extends StatelessWidget {
               label('${d['range'] ?? '≈ ${(d['fuel'] * 12).round()}'} км'),
             ],
           ),
-          const Divider(height: 24),
+          const Divider(height: 20),
           IntrinsicHeight(
             child: Row(
               children: [
@@ -427,7 +427,7 @@ class TelemetryCard extends StatelessWidget {
               ],
             ),
           ),
-          const Divider(height: 24),
+          const Divider(height: 20),
           Row(
             children: [
               label('Пробег', 15),
@@ -442,3 +442,4 @@ class TelemetryCard extends StatelessWidget {
     );
   }
 }
+

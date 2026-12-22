@@ -41,7 +41,11 @@ void main() {
       ),
     );
     await tester.ensureVisible(find.byIcon(CupertinoIcons.power));
-    final p = tester.getCenter(find.byIcon(CupertinoIcons.power));
+    await tester.pumpAndSettle();
+    final p = tester.getCenter(
+      find.byIcon(CupertinoIcons.power),
+      warnIfMissed: true,
+    );
     final touch = await tester.startGesture(p);
     await tester.pump();
     await tester.pump(const Duration(seconds: 1));

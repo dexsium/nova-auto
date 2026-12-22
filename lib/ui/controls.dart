@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'common.dart';
 import 'package:flutter/services.dart';
 
@@ -22,20 +23,27 @@ class HoldButton extends StatefulWidget {
 }
 
 class _HoldButtonState extends State<HoldButton>
-    with SingleTickerProviderStateMixin {
-  late final progress =
-      AnimationController(
-        vsync: this,
-        duration: const Duration(seconds: 2),
-        animationBehavior: AnimationBehavior.preserve,
-      )..addStatusListener((s) {
-        if (s == AnimationStatus.completed) {
-          HapticFeedback.mediumImpact();
-          widget.action?.call();
-        }
-      });
+    with SingleTickerProviderStateMixin, WidgetsBindingObserver {
+  Timer? holdTimer;
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state != AppLifecycleState.resumed) cancel();
+  }
+
+  late final progress = AnimationController(
+    vsync: this,
+    duration: const Duration(seconds: 2),
+    animationBehavior: AnimationBehavior.preserve,
+  );
   int? pointer;
   void cancel() {
+    holdTimer?.cancel();
     pointer = null;
     progress.reset();
   }
@@ -48,6 +56,8 @@ class _HoldButtonState extends State<HoldButton>
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    holdTimer?.cancel();
     progress.dispose();
     super.dispose();
   }
@@ -70,6 +80,12 @@ class _HoldButtonState extends State<HoldButton>
             pointer = e.pointer;
             HapticFeedback.selectionClick();
             progress.forward(from: 0);
+            holdTimer = Timer(const Duration(seconds: 2), () {
+              if (pointer == e.pointer && mounted) {
+                HapticFeedback.mediumImpact();
+                widget.action?.call();
+              }
+            });
           },
           onPointerUp: (e) {
             if (e.pointer == pointer) cancel();
@@ -112,7 +128,7 @@ class _HoldButtonState extends State<HoldButton>
                   begin: Alignment.topLeft,
                   end: Alignment.bottomRight,
                   colors: [
-                    color.withValues(alpha: .19),
+                    Color.alphaBlend(color.withValues(alpha: .15),const Color(0xff111c25)),
                     widget.color == red
                         ? const Color(0xff260e16)
                         : const Color(0xff101820),
@@ -127,7 +143,7 @@ class _HoldButtonState extends State<HoldButton>
                     ? []
                     : [
                         BoxShadow(
-                          color: color.withValues(alpha: .23),
+                          color: color.withValues(alpha: .32),
                           blurRadius: 19,
                         ),
                       ],
@@ -160,3 +176,4 @@ class Countdown extends StatelessWidget {
     },
   );
 }
+
