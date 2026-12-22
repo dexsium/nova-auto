@@ -7,12 +7,18 @@ permissions:
   contents: read
 jobs:
   build:
-    runs-on: macos-26-intel
+    runs-on: xcode-27
     env:
       BYPASS_PERMISSION_LOCATION_ALWAYS: '1'
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
+      - name: Require iOS SDK 27
+        run: |
+          xcodebuild -version
+          version=$(xcrun --sdk iphoneos --show-sdk-version)
+          sh ios/check-sdk.sh "iphoneos$version"
+          echo "EXPECTED_SDK=iphoneos$version" >> "$GITHUB_ENV"
       - uses: subosito/flutter-action@v2
         with:
           flutter-version: '3.47.9'
@@ -22,9 +28,16 @@ jobs:
       - run: dart format --set-exit-if-changed lib test
       - run: flutter analyze
       - run: flutter test
-      - run: |
+      - name: Build iOS release
+        run: |
           pod --version
           flutter build ios --release --no-codesign --build-number="$GITHUB_RUN_NUMBER"
+      - name: Verify the SDK in Runner.app and package IPA
+        run: |
+          sdk=$(plutil -extract DTSDKName raw build/ios/iphoneos/Runner.app/Info.plist)
+          sh ios/check-sdk.sh "$sdk"
+          test "$sdk" = "$EXPECTED_SDK"
+          echo "Nova Auto - build $GITHUB_RUN_NUMBER - $sdk" >> "$GITHUB_STEP_SUMMARY"
           mkdir Payload
           cp -R build/ios/iphoneos/Runner.app Payload/
           zip -qry NovaAuto-unsigned.ipa Payload
@@ -34,5 +47,3 @@ jobs:
           name: NovaAuto-iOS
           path: NovaAuto-unsigned.ipa
           if-no-files-found: error
-
-

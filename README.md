@@ -10,7 +10,14 @@ Flutter-приложение на русском языке для демонс�
 
 ## Запуск
 
-Установите Flutter Stable 3.47.9 с Dart 3.13.7 и SDK целевой платформы. Для локальной сборки iOS нужны macOS, Xcode и CocoaPods.
+Установите Flutter Stable 3.47.9 с Dart 3.13.7 и SDK целевой платформы. Для локальной сборки iOS нужны macOS, Xcode 27 с iOS SDK 27.x и CocoaPods. Проект проверяет SDK устройства и симулятора при каждой сборке. Минимальная версия системы для установки приложения остаётся iOS 15.
+
+На Mac выберите Xcode 27 в настройках Command Line Tools или через переменную `DEVELOPER_DIR`. Проверьте SDK перед запуском из корня проекта.
+
+```sh
+xcodebuild -version
+sh ios/check-sdk.sh "iphoneos$(xcrun --sdk iphoneos --show-sdk-version)"
+```
 
 ```sh
 flutter pub get
@@ -36,7 +43,7 @@ flutter test test/visual_test.dart --dart-define=GOLDENS=true
 
 ## Сборки
 
-- В GitHub Actions процесс iOS запускается вручную или при изменении исходников. Команда `flutter build ios --release --no-codesign` создаёт Runner.app. Процесс упаковывает его в `Payload/Runner.app` и публикует артефакт NovaAuto-iOS без подписи. Такой файл требует подписи для установки.
+- В GitHub Actions процесс iOS на образе `xcode-27` запускается вручную или при изменении исходников. Команда `flutter build ios --release --no-codesign` создаёт Runner.app. После сверки `DTSDKName` приложения с выбранным SDK 27.x процесс упаковывает его в `Payload/Runner.app` и публикует артефакт NovaAuto-iOS без подписи. Такой файл требует подписи для установки.
 - Для TestFlight на Mac выберите команду и профиль App Store в Runner, проверьте Push Notifications и уникальность номера сборки. Выполните `flutter build ipa --release --build-number=N`, заменив N числом. Отправьте подписанный IPA из build/ios/ipa через Transporter. Публикация в App Store выполняется отдельно.
 - Android 10 и новее. Для тестов выполните `flutter build apk --debug` или запустите Android в GitHub Actions. Для release APK и AAB настройте секреты KEYSTORE_BASE64, STORE_PASSWORD, KEY_ALIAS и KEY_PASSWORD и выберите release. Локально KEYSTORE должен содержать абсолютный путь к хранилищу. Команды сборки — `flutter build apk --release` и `flutter build appbundle --release`.
 - Не добавляйте сертификаты, токены, профили, пароли и конфигурацию Firebase в репозиторий.
