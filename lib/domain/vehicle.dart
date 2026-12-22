@@ -118,6 +118,7 @@ class VehicleState {
   VehicleState(this.data);
   static Json defaults() => {
     'id': 'granta-2013',
+    'transport': 'demo',
     'online': true,
     'security': 0,
     'engine': 0,
@@ -148,6 +149,66 @@ class VehicleState {
     'transFault': false,
     for (final d in doors) d: false,
   };
+  VehicleCapabilities get capabilities => VehicleCapabilities(
+    (data['capabilities'] as List?)?.cast<String>().toSet() ??
+        data.keys.toSet(),
+  );
+  Reading<T> reading<T>(String field) {
+    final meta = data['metadata']?[field];
+    return Reading<T>(
+      data[field] is T ? data[field] as T : null,
+      DateTime.tryParse(meta?['updated'] ?? data['updated'] ?? ''),
+      meta?['source'] ?? data['transport'] ?? 'unknown',
+      capabilities.supports(field),
+    );
+  }
+
+  String? get vehicleName => data['Название'];
+  String? get brand => data['Марка'];
+  String? get model => data['Модель'];
+  int? get year => int.tryParse(data['Год'] ?? '');
+  String? get color => data['Цвет'];
+  DateTime? get lastUpdated => DateTime.tryParse(data['updated'] ?? '');
+  DateTime? get lastSeen => DateTime.tryParse(data['seen'] ?? '');
+  DateTime? get engineStartedAt => DateTime.tryParse(data['start'] ?? '');
+  String? get connectionType => data['network'];
+  int? get signalStrength => data['signal'];
+  num? get engineTemperature => data['temp'];
+  num? get cabinTemperature => data['inside'];
+  num? get outsideTemperature => data['outside'];
+  num? get transmissionTemperature => data['oil'];
+  num? get batteryVoltage => data['volts'];
+  num? get fuelLevelLiters => data['fuel'];
+  num? get fuelTankCapacity => data['tank'];
+  num? get fuelPercentage => fuelTankCapacity == null
+      ? null
+      : fuel(fuelTankCapacity!) == null
+      ? null
+      : fuel(fuelTankCapacity!)! * 100;
+  num? get estimatedRange => data['range'];
+  num? get odometer => data['odo'];
+  num? get speed => data['speed'];
+  num? get rpm => data['rpm'];
+  String? get gearPosition => data['gear'];
+  int? get currentGear => data['currentGear'];
+  bool? get driverDoor => data[doors[0]];
+  bool? get frontPassengerDoor => data[doors[1]];
+  bool? get rearLeftDoor => data[doors[2]];
+  bool? get rearRightDoor => data[doors[3]];
+  bool? get trunk => data[doors[4]];
+  bool? get hood => data[doors[5]];
+  bool? get headlights => data['lights'];
+  bool? get parkingBrake => data['brake'];
+  num? get latitude => data['lat'];
+  num? get longitude => data['lon'];
+  num? get heading => data['heading'];
+  num? get gpsAccuracy => data['accuracy'];
+  int? get satellites => data['sat'];
+  String? get firmwareVersion => data['firmware'];
+  List<String> get diagnosticErrors => [
+    if (data['fault'] == true) 'P0300',
+    if (data['transFault'] == true) 'P0700',
+  ];
   String get vehicleId => data['id'];
   bool get online => data['online'] == true;
   Engine get engine => Engine.values[data['engine'] ?? 7];

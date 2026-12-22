@@ -30,7 +30,7 @@ class VehicleStateController extends ChangeNotifier {
             'minutes': 15,
             'price': 58,
             'logs': [],
-            'history': [12.7],
+            'history': <num>[12.7],
             'trips': [
               for (int i = 0; i < 9; i++)
                 {
@@ -60,7 +60,10 @@ class VehicleStateController extends ChangeNotifier {
   }
 
   void save() {
-    if (v.online) d['updated'] = DateTime.now().toIso8601String();
+    if (v.online) {
+      d['seen'] = DateTime.now().toIso8601String();
+      d['updated'] = d['seen'];
+    }
     final h = d['history'] as List;
     if (h.last != d['volts']) {
       h.add(d['volts']);

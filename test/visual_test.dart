@@ -51,7 +51,7 @@ void main() {
         'headlights',
         'headlight_glow',
       ]) {
-        await precacheImage(AssetImage('${assets}$part.webp'), ctx);
+        await precacheImage(AssetImage('$assets$part.webp'), ctx);
       }
     });
     await tester.pumpAndSettle();

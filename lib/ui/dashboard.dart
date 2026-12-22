@@ -182,6 +182,7 @@ class Dashboard extends ConsumerWidget {
                                   ),
                                   const SizedBox(width: 7),
                                   Flexible(
+                                    flex: 2,
                                     child: label(
                                       [
                                         'Под охраной',
