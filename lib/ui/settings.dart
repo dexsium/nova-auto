@@ -109,7 +109,7 @@ class Settings extends ConsumerWidget {
                       label: Text(s),
                       onPressed: () {
                         c.scenario(i);
-                        context.go('/');
+                        context.pop(true);
                       },
                     ),
                 ],
@@ -174,7 +174,11 @@ class Settings extends ConsumerWidget {
           title: const Text('Симулятор автомобиля'),
           subtitle: const Text('Демо • оборудование отключено'),
           trailing: const Icon(Icons.chevron_right),
-          onTap: () => context.push('/sim'),
+          onTap: () async {
+            if (await context.push<bool>('/sim') == true && context.mounted) {
+              ref.read(tabIndexProvider.notifier).state = 0;
+            }
+          },
         ),
         group('Мой автомобиль', CupertinoIcons.car_detailed, [
           Image.asset('${assets}base.webp', height: 130),

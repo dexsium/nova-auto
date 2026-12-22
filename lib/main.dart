@@ -110,14 +110,14 @@ class _NovaState extends ConsumerState<Nova> with WidgetsBindingObserver {
   );
 }
 
-class Garage extends StatefulWidget {
+class Garage extends ConsumerStatefulWidget {
   const Garage({super.key});
   @override
-  State<Garage> createState() => _GarageState();
+  ConsumerState<Garage> createState() => _GarageState();
 }
 
-class _GarageState extends State<Garage> {
-  int tab = 0;
+class _GarageState extends ConsumerState<Garage> {
+  int get tab => ref.watch(tabIndexProvider);
   final seen = {0};
   static const names = ['Авто', 'Карта', 'Поездки', 'Диагностика', 'Настройки'];
   static const paths = [
@@ -174,7 +174,7 @@ class _GarageState extends State<Garage> {
                     child: InkWell(
                       onTap: () => setState(() {
                         seen.add(i);
-                        tab = i;
+                        ref.read(tabIndexProvider.notifier).state = i;
                       }),
                       child: Column(
                         mainAxisAlignment: MainAxisAlignment.center,

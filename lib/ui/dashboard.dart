@@ -225,7 +225,10 @@ class Dashboard extends ConsumerWidget {
                               child: v.opened.isEmpty
                                   ? const SizedBox.shrink()
                                   : ActionChip(
-                                      visualDensity: VisualDensity.compact, materialTapTargetSize:MaterialTapTargetSize.shrinkWrap,backgroundColor: const Color(0xd5382919),
+                                      visualDensity: VisualDensity.compact,
+                                      materialTapTargetSize:
+                                          MaterialTapTargetSize.shrinkWrap,
+                                      backgroundColor: const Color(0xd5382919),
                                       side: const BorderSide(color: amber),
                                       shape: const StadiumBorder(),
                                       avatar: const Icon(
@@ -442,4 +445,3 @@ class TelemetryCard extends StatelessWidget {
     );
   }
 }
-

@@ -194,3 +194,5 @@ class VehicleStateController extends ChangeNotifier {
     save();
   }
 }
+
+final tabIndexProvider = StateProvider<int>((ref) => 0);

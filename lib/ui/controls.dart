@@ -128,7 +128,10 @@ class _HoldButtonState extends State<HoldButton>
                   begin: Alignment.topLeft,
                   end: Alignment.bottomRight,
                   colors: [
-                    Color.alphaBlend(color.withValues(alpha: .15),const Color(0xff111c25)),
+                    Color.alphaBlend(
+                      color.withValues(alpha: .15),
+                      const Color(0xff111c25),
+                    ),
                     widget.color == red
                         ? const Color(0xff260e16)
                         : const Color(0xff101820),
@@ -176,4 +179,3 @@ class Countdown extends StatelessWidget {
     },
   );
 }
-

@@ -1,10 +1,13 @@
 name: iOS
-on: [workflow_dispatch, push]
+on:
+  workflow_dispatch:
+  push:
+    paths-ignore: ['**.md', 'test/goldens/**']
 permissions:
   contents: read
 jobs:
   build:
-    runs-on: macos-26
+    runs-on: macos-26-intel
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
@@ -29,3 +32,4 @@ jobs:
           name: NovaAuto-iOS
           path: NovaAuto-unsigned.ipa
           if-no-files-found: error
+
