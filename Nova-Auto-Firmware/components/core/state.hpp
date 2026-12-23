@@ -10,7 +10,7 @@
 namespace nova {
 using std::string;
 using Sec = int64_t;
-inline constexpr char version[] = "0.1.0";
+inline constexpr char version[] = "0.2.0";
 enum Field {
   deviceId,
   vehicleId,

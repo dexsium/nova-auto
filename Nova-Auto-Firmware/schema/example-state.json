@@ -3,7 +3,7 @@
   "simulation": true,
   "deviceId": "NOVA-DEMO-001",
   "vehicleId": "DEMO-GRANTA",
-  "firmwareVersion": "0.1.0",
+  "firmwareVersion": "0.2.0",
   "hardwareVersion": "HOST",
   "bootId": "sim-host",
   "uptime": 0,

@@ -10,3 +10,4 @@ managed_components/
 *.zip
 __pycache__/
 secrets/
+!main/update-public.pem

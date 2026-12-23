@@ -3,7 +3,8 @@
 #include <ctime>
 namespace nova {
 string Event::json() const {
-  return "{\"id\":" + std::to_string(id) +
+  return "{\"boot\":" + std::to_string(bootTag) +
+         ",\"id\":" + std::to_string(id) +
          ",\"timestamp\":" + (when ? quote(iso(when)) : "null") +
          ",\"level\":" + quote(level) + ",\"component\":" + quote(component) +
          ",\"code\":" + quote(code) + ",\"durationMs\":" + std::to_string(ms) +
@@ -32,6 +33,7 @@ void SystemManager::log(const char *component, const char *code,
   Event e{};
   e.id = ++history.counter;
   e.when = v.clock;
+  e.bootTag = crc(v[bootId].text, strlen(v[bootId].text));
   e.ms = ms;
   e.recovered = recovery;
   auto copy = [](auto &to, const char *from) {
@@ -61,6 +63,46 @@ static bool number(const string &s, double &out) {
 }
 // SIM7600 +CGPSINFO. Do not invent accuracy or satellites from this response.
 bool parseFix(const char *line, Fix &out) {
+  if (auto q = strstr(line, "+CGNSSINFO:")) {
+    q += 11;
+    while (*q == ' ')
+      ++q;
+    string f[16];
+    for (unsigned i = 0; i < 16; ++i) {
+      auto len = strcspn(q, ",\r\n");
+      if (len > 24 || (i < 15 && q[len] != ','))
+        return false;
+      f[i].assign(q, len);
+      q += len;
+      if (*q == ',')
+        ++q;
+    }
+    if (f[0] != "2" && f[0] != "3")
+      return false;
+    string common = "+CGPSINFO: ";
+    for (unsigned i = 4; i <= 12; ++i)
+      common += (i == 4 ? "" : ",") + f[i];
+    Fix parsed{};
+    if (!parseFix(common.c_str(), parsed))
+      return false;
+    int total = 0;
+    bool valid = true;
+    for (unsigned i = 1; i <= 3; ++i) {
+      double count;
+      if (!number(f[i], count) || count < 0 || count > 64 ||
+          floor(count) != count)
+        valid = false;
+      else
+        total += int(count);
+    }
+    if (valid)
+      parsed.sats = total;
+    double dilution;
+    if (number(f[14], dilution) && dilution > 0 && dilution < 100)
+      parsed.hdop = dilution;
+    out = parsed;
+    return true;
+  }
   auto p = strstr(line, "+CGPSINFO:");
   if (!p)
     return false;
@@ -140,6 +182,7 @@ bool GnssService::apply(VehicleState &v, History &h, const Fix &f) {
   prev = p;
   last = v.now;
   h.last = p;
+  hdop = f.hdop;
   v.flag(gpsFix, true, Gnss, 75);
   v.put(latitude, p.lat, Gnss, 75);
   v.put(longitude, p.lon, Gnss, 75);
@@ -150,8 +193,12 @@ bool GnssService::apply(VehicleState &v, History &h, const Fix &f) {
         75);
   if (f.sats >= 0)
     v.put(satellites, f.sats, Gnss, 75);
+  else
+    v.clear(satellites);
   if (f.accuracy >= 0)
     v.put(gpsAccuracy, f.accuracy, Gnss, 75);
+  else
+    v.clear(gpsAccuracy);
   return true;
 }
 bool TripRecorder::update(VehicleState &v, History &h) {
@@ -377,12 +424,21 @@ bool UpdateManager::allowed(const VehicleState &v, const string &board,
   if (sscanf(ver.c_str(), "%u.%u.%u%c", &a, &b, &c, &tail) != 3 || a > 99 ||
       b > 999 || c > 999)
     return false;
+  if (ver !=
+      std::to_string(a) + "." + std::to_string(b) + "." + std::to_string(c))
+    return false;
+  unsigned major, minor, patch;
+  if (sscanf(version, "%u.%u.%u", &major, &minor, &patch) != 3)
+    return false;
+  const bool newer =
+      a > major || (a == major && (b > minor || (b == minor && c > patch)));
   return safe(v) && signedOk && v.is(hardwareVersion, board.c_str()) &&
-         size > 0 && size <= slot && (a || b > 1 || (b == 1 && c > 0));
+         size > 0 && size <= slot && newer;
 }
 void SystemManager::boot(const string &id, const string &board,
                          const string &bootIdValue, bool sim) {
   mode = INITIALIZING;
+  recovering = !sim && history.interrupted.id != 0;
   v.simulation = sim;
   v.set(deviceId, sim ? "NOVA-DEMO-001" : id);
   v.set(bootId, bootIdValue);
@@ -423,10 +479,31 @@ void SystemManager::tick(Sec now, Sec utc, bool linked) {
           10);
   else
     v.clear(fuelPercentage);
+  if (recovering && utc && utc >= history.checkpoint) {
+    if (utc - history.checkpoint <= 300) {
+      recorder.active = history.interrupted;
+      recorder.last = now;
+      v.put(tripDistance, recorder.active.km, Calculated);
+      log("STORAGE", "trip_resumed", "INFO", "ok", true);
+    } else {
+      auto t = history.interrupted;
+      t.closed = true;
+      t.end = history.checkpoint;
+      history.trips.push(t);
+      log("STORAGE", "trip_interrupted", "WARN", "partial", true);
+    }
+    history.interrupted = {};
+    recovering = false;
+  }
   unsigned points = history.points.used;
-  if (recorder.update(v, history))
+  if (!recovering && recorder.update(v, history))
     log("SYSTEM", "trip_finished");
-  if (history.points.used != points || recorder.active.id)
+  if (!v.simulation && !recovering && utc) {
+    history.interrupted = recorder.active;
+    if (recorder.active.id && v.has(speed))
+      history.checkpoint = utc;
+  }
+  if (history.points.used != points || (recorder.active.id && v.has(speed)))
     dirty = true;
   power.update(v, cfg, linked || updating);
   v.set(powerMode, power.mode);
@@ -443,6 +520,8 @@ void SystemManager::tick(Sec now, Sec utc, bool linked) {
                                  "PARKED",     "DRIVING",      "LOW_POWER",
                                  "DEEP_SLEEP", "OFFLINE",      "UPDATING",
                                  "RECOVERY",   "SIMULATION",   "FAULT"};
+  if (recovering && !critical && !updating)
+    mode = RECOVERY;
   v.set(systemMode, labels[mode]);
   v.flag(isOnline, connected || linked);
 }

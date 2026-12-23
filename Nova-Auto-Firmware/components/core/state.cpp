@@ -66,7 +66,7 @@ void VehicleState::set(Field k, const string &v, Source s, unsigned ttl) {
 string VehicleState::compact() {
   string o = "{\"v\":1,\"id\":" + fields[deviceId].value() +
              ",\"seq\":" + std::to_string(++seq) +
-             ",\"firmware\":" + quote(simulation ? "SIM-0.1.0" : version) +
+             ",\"firmware\":" + quote(simulation ? "SIM-0.2.0" : version) +
              ",\"uptime\":" + std::to_string(now) +
              ",\"simulation\":" + (simulation ? "true" : "false");
   auto add = [&](Field f, const char *key) {
@@ -80,6 +80,8 @@ string VehicleState::compact() {
     add(latitude, "lat");
     add(longitude, "lon");
   }
+  add(lastFixAge, "gpsAge");
+  add(gpsFix, "fix");
   add(engineTemperature, "temp");
   add(cabinTemperature, "inside");
   add(outsideTemperature, "outside");
@@ -93,6 +95,11 @@ string VehicleState::compact() {
   add(heading, "heading");
   add(satellites, "sat");
   add(gpsAccuracy, "accuracy");
+  add(cabinHumidity, "humidity");
+  add(pressure, "pressure");
+  add(backupBatteryVoltage, "backup");
+  add(signalStrength, "dbm");
+  add(networkType, "mobile");
   add(currentGear, "currentGear");
   add(securityState, "security");
   add(engineState, "engine");

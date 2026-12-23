@@ -105,6 +105,27 @@
   },
   "lights": {
    "type": "boolean"
+  },
+  "gpsAge": {
+   "type": "number"
+  },
+  "fix": {
+   "type": "boolean"
+  },
+  "humidity": {
+   "type": "number"
+  },
+  "pressure": {
+   "type": "number"
+  },
+  "backup": {
+   "type": "number"
+  },
+  "dbm": {
+   "type": "number"
+  },
+  "mobile": {
+   "type": "string"
   }
  },
  "required": [

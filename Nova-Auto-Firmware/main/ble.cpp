@@ -18,8 +18,8 @@ char title[24];
                    0xbe, 0xa1, n, 0xa1, 0x87, 0x8c)
 const ble_uuid128_t service = NOVA_UUID(0);
 const ble_uuid128_t chars[] = {NOVA_UUID(1), NOVA_UUID(2), NOVA_UUID(3),
-                               NOVA_UUID(4), NOVA_UUID(5)};
-ble_gatt_chr_def def[6]{};
+                               NOVA_UUID(4), NOVA_UUID(5), NOVA_UUID(6)};
+ble_gatt_chr_def def[7]{};
 ble_gatt_svc_def services[2]{};
 bool known(const ble_gap_conn_desc &d) {
   return bound && ble_addr_cmp(&d.peer_id_addr, &owner) == 0;
@@ -32,16 +32,24 @@ int access(uint16_t conn, uint16_t, ble_gatt_access_ctxt *ctxt, void *arg) {
     return BLE_ATT_ERR_INSUFFICIENT_AUTHEN;
   auto index = uintptr_t(arg);
   if (ctxt->op == BLE_GATT_ACCESS_OP_WRITE_CHR) {
-    if (index != 2)
+    if (index != 2 && index != 5)
       return BLE_ATT_ERR_WRITE_NOT_PERMITTED;
     uint16_t len = OS_MBUF_PKTLEN(ctxt->om);
     if (!len || len > 192)
       return BLE_ATT_ERR_INVALID_ATTR_VALUE_LEN;
+    if (index == 5) {
+      uint8_t bytes[192];
+      if (ble_hs_mbuf_to_flat(ctxt->om, bytes, len, nullptr))
+        return BLE_ATT_ERR_UNLIKELY;
+      return otaPacket(bytes, len) ? 0 : BLE_ATT_ERR_UNLIKELY;
+    }
     char in[193]{};
     if (ble_hs_mbuf_to_flat(ctxt->om, in, len, nullptr) || memchr(in, 0, len))
       return BLE_ATT_ERR_UNLIKELY;
     return setConfig(in, false) ? 0 : BLE_ATT_ERR_UNLIKELY;
   }
+  if (index >= 5)
+    return BLE_ATT_ERR_READ_NOT_PERMITTED;
   // Cache one complete value per attribute for ATT Read Blob continuation.
   static string cache[5];
   auto &out = cache[index];
@@ -163,6 +171,7 @@ int gap(ble_gap_event *e, void *) {
     event("BLE", "owner_connected");
     break;
   case BLE_GAP_EVENT_DISCONNECT:
+    expireTransfer(true);
     ready = false;
     active = BLE_HS_CONN_HANDLE_NONE;
     linked = false;
@@ -187,6 +196,19 @@ void host(void *) {
   nimble_port_freertos_deinit();
 }
 } // namespace
+bool okToResetOwner() {
+  if (!bound || linked || active != BLE_HS_CONN_HANDLE_NONE || !configStore)
+    return false;
+  pairUntil = 0;
+  if (ble_gap_unpair(&owner) != 0)
+    return false;
+  for (const char *k : {"cloud2", "token", "host", "apn", "owner"}) {
+    const auto rc = nvs_erase_key(configStore, k);
+    if (rc != ESP_OK && rc != ESP_ERR_NVS_NOT_FOUND)
+      return false;
+  }
+  return nvs_commit(configStore) == ESP_OK;
+}
 void startBle() {
   if (nimble_port_init() != ESP_OK) {
     event("BLE", "init_failed", "ERROR");
@@ -209,12 +231,15 @@ void startBle() {
   ble_svc_gap_init();
   ble_svc_gatt_init();
   ble_svc_gap_device_name_set(title);
-  for (uintptr_t i = 0; i < 5; i++) {
+  for (uintptr_t i = 0; i < 6; i++) {
     def[i].uuid = &chars[i].u;
     def[i].access_cb = access;
     def[i].arg = reinterpret_cast<void *>(i);
     def[i].flags = BLE_GATT_CHR_F_READ | BLE_GATT_CHR_F_READ_ENC |
                    BLE_GATT_CHR_F_READ_AUTHEN;
+    if (i == 5)
+      def[i].flags = BLE_GATT_CHR_F_WRITE | BLE_GATT_CHR_F_WRITE_ENC |
+                     BLE_GATT_CHR_F_WRITE_AUTHEN;
     if (i == 2)
       def[i].flags |= BLE_GATT_CHR_F_WRITE | BLE_GATT_CHR_F_WRITE_ENC |
                       BLE_GATT_CHR_F_WRITE_AUTHEN;

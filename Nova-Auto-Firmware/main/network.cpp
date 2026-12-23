@@ -195,6 +195,8 @@ void cloud(void *) {
       Guard g(sys.guard);
       sys.connected = online && ipReady;
     }
+    if (!ipReady || !online)
+      next = 0;
     if (!ipReady || time(nullptr) < 1700000000 || seconds() < retry.until)
       continue;
     if (!registered) {
@@ -295,7 +297,7 @@ void modem(void *) {
   }
   Backoff retry;
   Sec deadline = 0, nextGps = 0, nextStatus = 0, lastReset = -1800;
-  bool dialing = false, gnssOn = false, registered = false;
+  bool dialing = false, gnssOn = false, registered = false, detailed = true;
   static char buf[1024];
   auto at = [&](const char *cmd) {
     buf[0] = 0;
@@ -396,7 +398,13 @@ void modem(void *) {
     if (now >= nextGps && !eco) {
       nextGps = now + period;
       Fix fix{};
-      bool good = at("AT+CGPSINFO") && parseFix(buf, fix);
+      bool good = false;
+      if (detailed) {
+        detailed = at("AT+CGNSSINFO");
+        good = detailed && parseFix(buf, fix);
+      }
+      if (!detailed)
+        good = at("AT+CGPSINFO") && parseFix(buf, fix);
       Guard g(sys.guard);
       if (!good || !sys.gps.apply(sys.v, sys.history, fix)) {
         sys.v.flag(gpsFix, false, Gnss, 75);
@@ -432,8 +440,7 @@ void startNetwork() {
   esp_sntp_init();
   if (xTaskCreate(modem, "sim7600", 8192, nullptr, 5, nullptr) != pdPASS)
     event("MODEM", "no_memory", "ERROR");
-  if (loadString("host", hostName, sizeof hostName) &&
-      loadString("token", token, sizeof token)) {
+  if (loadCloud(hostName, token)) {
     if (xTaskCreate(cloud, "cloud", 9216, nullptr, 4, nullptr) != pdPASS)
       event("NETWORK", "no_memory", "ERROR");
   }

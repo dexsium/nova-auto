@@ -2,7 +2,7 @@ idf_component_register(SRCS "app_main.cpp" "hardware.cpp" "ble.cpp" "network.cpp
 target_compile_definitions(${COMPONENT_LIB} PRIVATE NOVA_FLASH=${NOVA_FLASH} NOVA_${NOVA_PROFILE}=1)
 
 
-if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/update-public.pem")
+if(NOT NOVA_PROFILE STREQUAL "SIMULATION" AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/update-public.pem")
   target_add_binary_data(${COMPONENT_LIB} "update-public.pem" TEXT)
   target_compile_definitions(${COMPONENT_LIB} PRIVATE NOVA_SIGNED_UPDATES=1)
 endif()

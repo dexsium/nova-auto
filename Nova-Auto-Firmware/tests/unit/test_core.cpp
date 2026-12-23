@@ -104,6 +104,12 @@ static void gpsAndTravel() {
   REQUIRE(!parseFix("+CGPSINFO: 9061,W,00000,N", f));
   REQUIRE(
       parseFix("+CGPSINFO: 5459.0,N,07322.0,E,231226,023001.0,95,10,42", f));
+  REQUIRE(parseFix(
+      "+CGNSSINFO: "
+      "3,09,05,00,5459.0,N,07322.0,E,231226,023001.0,95,10,42,1.1,0.8,0.7",
+      f));
+  REQUIRE(f.sats == 14 && f.hdop == 0.8 && !std::isfinite(f.accuracy));
+  REQUIRE(!parseFix("+CGNSSINFO: ,,,,,,,,,,,,,,,", f));
   REQUIRE(fabs(f.kmh - 18.52) < .01);
   REQUIRE(iso(f.utc) == "2026-12-23T02:30:01Z");
   REQUIRE(fabs(distance({0, 0, 0}, {1, 0, 0}) - 111.195) < .1);
@@ -124,6 +130,21 @@ static void gpsAndTravel() {
   REQUIRE(s.gps.apply(s.v, s.history, f));
   s.tick(8, f.utc + 7);
   REQUIRE(s.recorder.active.km > .03);
+  SystemManager restored;
+  restored.history = s.history;
+  restored.boot("id", "N16", "2", false);
+  restored.tick(1, 0);
+  REQUIRE(!restored.recorder.active.id);
+  restored.tick(2, f.utc + 15);
+  REQUIRE(restored.recorder.active.id == s.recorder.active.id);
+  REQUIRE(restored.recorder.active.km == s.recorder.active.km);
+  SystemManager late;
+  late.history = s.history;
+  late.boot("id", "N16", "3", false);
+  late.tick(1, f.utc + 600);
+  REQUIRE(!late.recorder.active.id && late.history.trips.used == 1);
+  late.tick(2, f.utc + 601);
+  REQUIRE(late.history.trips.used == 1);
   s.v.put(speed, 0, OBD);
   for (int i = 9; i <= 140; i++)
     s.tick(i, f.utc + i);
@@ -216,11 +237,11 @@ static void ota() {
   s.v.flag(parkingBrake, true);
   s.v.set(gearPosition, "P");
   s.v.put(batteryVoltage, 12.7);
-  REQUIRE(s.update.allowed(s.v, "N16", "0.1.1", 300, 400, true));
-  REQUIRE(!s.update.allowed(s.v, "N8", "0.1.1", 300, 400, true));
-  REQUIRE(!s.update.allowed(s.v, "N16", "0.1.0", 300, 400, true));
-  REQUIRE(!s.update.allowed(s.v, "N16", "0.1.1", 500, 400, true));
-  REQUIRE(!s.update.allowed(s.v, "N16", "0.1.1", 300, 400, false));
+  REQUIRE(s.update.allowed(s.v, "N16", "0.2.1", 300, 400, true));
+  REQUIRE(!s.update.allowed(s.v, "N8", "0.2.1", 300, 400, true));
+  REQUIRE(!s.update.allowed(s.v, "N16", "0.2.0", 300, 400, true));
+  REQUIRE(!s.update.allowed(s.v, "N16", "0.2.1", 500, 400, true));
+  REQUIRE(!s.update.allowed(s.v, "N16", "0.2.1", 300, 400, false));
   s.v.put(speed, 1);
   REQUIRE(!s.update.safe(s.v));
   s.update.pending = true;

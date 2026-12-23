@@ -48,7 +48,7 @@ static bool verify(const string &payload, const string &signature) {
 }
 [[maybe_unused]] static bool install() {
   char host[104];
-  if (!ipReady || !loadString("host", host, sizeof host))
+  if (!ipReady || !loadCloud(host, nullptr))
     return false;
   string base = "https://" + string(host) + "/v1/firmware/" + board + "/",
          path = base + "manifest.json";
@@ -170,5 +170,156 @@ void checkUpdate() {
   sys.log("OTA", "no_pinned_public_key", "WARN");
   puts("OTA disabled: missing release verification key");
 #endif
+}
+// The bonded owner can stream only a signed manifest followed by sequential
+// chunks of the exact signed image. No vehicle state can be supplied over GATT.
+namespace {
+struct Incoming {
+  string manifest, hash, ver;
+  const esp_partition_t *slot = nullptr;
+  esp_ota_handle_t handle = 0;
+  size_t len = 0, offset = 0;
+  Sec touched = 0;
+  bool running = false;
+};
+Incoming rx;
+std::mutex transfer;
+bool readyForWrite() {
+  Guard g(sys.guard);
+  return !simulated && linked && !sys.critical && sys.update.safe(sys.v);
+}
+bool cancelIncoming() {
+  if (rx.running) {
+    esp_ota_abort(rx.handle);
+    Guard g(sys.guard);
+    sys.updating = false;
+    sys.log("OTA", "ble_aborted", "WARN", "aborted");
+  }
+  rx = {};
+  return false;
+}
+bool beginIncoming() {
+  auto j = cJSON_ParseWithLengthOpts(rx.manifest.c_str(),
+                                     rx.manifest.size() + 1, nullptr, true);
+  if (!j)
+    return false;
+  auto str = [j](const char *k) -> string {
+    auto item = cJSON_GetObjectItemCaseSensitive(j, k);
+    return cJSON_IsString(item) ? item->valuestring : "";
+  };
+  auto n = cJSON_GetObjectItemCaseSensitive(j, "size");
+  const auto hw = str("board"), signature = str("signature");
+  rx.ver = str("version");
+  rx.hash = str("sha256");
+  rx.len = cJSON_IsNumber(n) && n->valueint > 0 && n->valuedouble == n->valueint
+               ? n->valueint
+               : 0;
+  cJSON_Delete(j);
+  rx.slot = esp_ota_get_next_update_partition(nullptr);
+  if (!rx.slot || hw != board || rx.ver.size() > 12 || rx.hash.size() != 64 ||
+      rx.hash.find_first_not_of("0123456789abcdef") != string::npos)
+    return false;
+  bool signedOk = verify(hw + "\n" + rx.ver + "\n" + std::to_string(rx.len) +
+                             "\n" + rx.hash + "\n",
+                         signature);
+  {
+    Guard g(sys.guard);
+    if (sys.updating || sys.critical ||
+        !sys.update.allowed(sys.v, hw, rx.ver, rx.len, rx.slot->size, signedOk))
+      return false;
+    sys.updating = true;
+    sys.update.percent = 0;
+  }
+  if (esp_ota_begin(rx.slot, OTA_WITH_SEQUENTIAL_WRITES, &rx.handle) !=
+      ESP_OK) {
+    Guard g(sys.guard);
+    sys.updating = false;
+    return false;
+  }
+  rx.running = true;
+  return true;
+}
+bool finishIncoming() {
+  auto rc = esp_ota_end(rx.handle);
+  rx.running = false;
+  esp_app_desc_t desc{};
+  bool ok = rc == ESP_OK &&
+            esp_ota_get_partition_description(rx.slot, &desc) == ESP_OK &&
+            rx.ver == desc.version && !strcmp(desc.project_name, "nova-auto");
+  uint8_t block[1024], digest[32];
+  mbedtls_sha256_context ctx;
+  mbedtls_sha256_init(&ctx);
+  ok = ok && mbedtls_sha256_starts(&ctx, 0) == 0;
+  for (size_t pos = 0; ok && pos < rx.len; pos += sizeof block) {
+    const auto count = std::min(sizeof block, rx.len - pos);
+    ok = esp_partition_read(rx.slot, pos, block, count) == ESP_OK &&
+         mbedtls_sha256_update(&ctx, block, count) == 0;
+  }
+  ok = ok && mbedtls_sha256_finish(&ctx, digest) == 0;
+  mbedtls_sha256_free(&ctx);
+  if (ok) {
+    char hex[65];
+    for (int i = 0; i < 32; ++i)
+      snprintf(hex + i * 2, 3, "%02x", digest[i]);
+    ok = rx.hash == hex && readyForWrite() &&
+         esp_ota_set_boot_partition(rx.slot) == ESP_OK;
+  }
+  rx = {};
+  Guard g(sys.guard);
+  sys.updating = false;
+  sys.update.percent = ok ? 100 : 0;
+  sys.log("OTA", ok ? "ble_staged" : "ble_rejected", ok ? "INFO" : "ERROR",
+          ok ? "restart" : "failed");
+  return ok;
+}
+} // namespace
+void expireTransfer(bool disconnected) {
+  Guard l(transfer);
+  if ((rx.running || !rx.manifest.empty()) &&
+      (disconnected || seconds() - rx.touched >= 30 || !readyForWrite()))
+    cancelIncoming();
+}
+bool otaPacket(const uint8_t *b, size_t n) {
+  Guard l(transfer);
+  if (!n || n > 192 || simulated)
+    return false;
+  if (b[0] == 6) {
+    cancelIncoming();
+    return true;
+  }
+  if (!readyForWrite())
+    return cancelIncoming();
+  rx.touched = seconds();
+  if (b[0] == 7 && n == 1 && !rx.running) {
+    checkUpdate();
+    Guard g(sys.guard);
+    return sys.updating;
+  }
+  if ((b[0] == 1 || b[0] == 2) && !rx.running && n > 1) {
+    if (b[0] == 1)
+      rx.manifest.clear();
+    if (rx.manifest.size() + n - 1 > 1400 || memchr(b + 1, 0, n - 1))
+      return cancelIncoming();
+    rx.manifest.append(reinterpret_cast<const char *>(b + 1), n - 1);
+    return true;
+  }
+  if (b[0] == 3 && n == 1 && !rx.running)
+    return beginIncoming() || cancelIncoming();
+  if (!rx.running)
+    return cancelIncoming();
+  if (b[0] == 4 && n > 5) {
+    const uint32_t pos = (uint32_t(b[1]) << 24) | (uint32_t(b[2]) << 16) |
+                         (uint32_t(b[3]) << 8) | b[4];
+    if (rx.offset != pos || rx.offset + n - 5 > rx.len ||
+        esp_ota_write(rx.handle, b + 5, n - 5) != ESP_OK)
+      return cancelIncoming();
+    rx.offset += n - 5;
+    Guard g(sys.guard);
+    sys.update.percent = int(rx.offset * 99 / rx.len);
+    return true;
+  }
+  if (b[0] == 5 && n == 1 && rx.offset == rx.len)
+    return finishIncoming();
+  return cancelIncoming();
 }
 } // namespace nova

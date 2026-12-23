@@ -54,6 +54,7 @@ struct Event {
   char component[16], code[32], level[8], result[12];
   unsigned ms;
   bool recovered;
+  uint32_t bootTag;
   string json() const;
 };
 struct Point {
@@ -75,7 +76,9 @@ struct Sample {
 struct History {
   Ring<Event, 24> events;
   Ring<Trip, 12> trips;
-  Ring<Sample, 72> points;
+  Ring<Sample, 256> points;
+  Trip interrupted{};
+  Sec checkpoint = 0;
   Point last{};
   Sec lastUpdate = 0;
   float battery = 0, cabin = 0;
@@ -88,14 +91,15 @@ struct History {
     return nullptr;
   }
   bool valid() const {
-    return events.used <= 24 && points.used <= 72 && trips.used <= 12 &&
-           events.first < 24 && points.first < 72 && trips.first < 12;
+    return events.used <= 24 && points.used <= 256 && trips.used <= 12 &&
+           events.first < 24 && points.first < 256 && trips.first < 12;
   }
 };
 struct Fix {
   double lat, lon, kmh, alt, bearing, accuracy = NAN;
   int sats = -1;
   Sec utc = 0;
+  double hdop = NAN;
 };
 double distance(const Point &a, const Point &b);
 bool parseFix(const char *line, Fix &out);
@@ -107,6 +111,7 @@ struct TripRecorder {
 };
 struct GnssService {
   Sec last = -1;
+  double hdop = NAN;
   Point prev{};
   bool apply(VehicleState &, History &, const Fix &);
 };
@@ -212,6 +217,7 @@ struct SystemManager {
   DisabledAlarmAdapter disabled;
   UpdateManager update;
   Mode mode = BOOTING;
+  bool recovering = false;
   bool dirty = false, connected = false, updating = false, critical = false;
   void log(const char *component, const char *code, const char *level = "INFO",
            const char *result = "ok", bool recovery = false, unsigned ms = 0);

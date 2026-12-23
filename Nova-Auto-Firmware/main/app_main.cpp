@@ -22,8 +22,8 @@ static nvs_handle_t diag = 0;
 static bool journal = false;
 static const char *historyFile(unsigned n) {
   if (simulated)
-    return n % 2 ? "/data/simA" : "/data/simB";
-  return n % 2 ? "/data/realA" : "/data/realB";
+    return n % 2 ? "/data/sim2A" : "/data/sim2B";
+  return n % 2 ? "/data/real2A" : "/data/real2B";
 }
 static uint32_t generation = 0, settingsGeneration = 0;
 static std::mutex stores;
@@ -36,6 +36,19 @@ static bool storeBlob(nvs_handle_t db, const char *key, const void *p,
                       size_t n) {
   return db && nvs_set_blob(db, key, p, n) == ESP_OK &&
          nvs_commit(db) == ESP_OK;
+}
+struct CloudCredentials {
+  char host[104], token[192];
+};
+bool loadCloud(char *host, char *token) {
+  CloudCredentials pair{};
+  if (!configStore || !readBlob(configStore, "cloud2", &pair, sizeof pair) ||
+      !pair.host[0] || !pair.token[0] || pair.host[103] || pair.token[191])
+    return false;
+  memcpy(host, pair.host, sizeof pair.host);
+  if (token)
+    memcpy(token, pair.token, sizeof pair.token);
+  return true;
 }
 bool loadString(const char *key, char *dest, size_t cap) {
   return configStore && nvs_get_str(configStore, key, dest, &cap) == ESP_OK &&
@@ -207,6 +220,8 @@ bool setConfig(const string &data, bool usb) {
   bool ok = true, changed = false;
   for (auto i = j->child; i; i = i->next) {
     string k = i->string;
+    if (i != cJSON_GetObjectItemCaseSensitive(j, k.c_str()))
+      ok = false;
     if (cJSON_IsNumber(i)) {
       double d = i->valuedouble;
       if (k == "tank")
@@ -228,7 +243,7 @@ bool setConfig(const string &data, bool usb) {
       else
         ok = false;
       changed = true;
-    } else if (usb && cJSON_IsString(i)) {
+    } else if ((usb || (!simulated && linked)) && cJSON_IsString(i)) {
       const char *s = i->valuestring;
       if (k == "apn")
         ok &= simple(s, ".-_", 60);
@@ -236,7 +251,7 @@ bool setConfig(const string &data, bool usb) {
         ok &= simple(s, ".-", 100);
       else if (k == "token")
         ok &= simple(s, "_-.+=/", 190);
-      else if (k == "vehicle")
+      else if (k == "vehicle" && usb)
         ok &= simple(s, "-_", 40);
       else
         ok = false;
@@ -245,12 +260,20 @@ bool setConfig(const string &data, bool usb) {
   }
   if (!c.valid())
     ok = false;
-  if (usb && cJSON_GetObjectItemCaseSensitive(j, "host") &&
-      !cJSON_GetObjectItemCaseSensitive(j, "token"))
+  if (!!cJSON_GetObjectItemCaseSensitive(j, "host") !=
+      !!cJSON_GetObjectItemCaseSensitive(j, "token"))
     ok = false;
-  if (ok && usb) {
+  if (ok && cJSON_GetObjectItemCaseSensitive(j, "host")) {
+    CloudCredentials pair{};
+    strcpy(pair.host, cJSON_GetObjectItemCaseSensitive(j, "host")->valuestring);
+    strcpy(pair.token,
+           cJSON_GetObjectItemCaseSensitive(j, "token")->valuestring);
+    ok = storeBlob(configStore, "cloud2", &pair, sizeof pair);
+  }
+  if (ok) {
     for (auto i = j->child; i; i = i->next)
-      if (cJSON_IsString(i))
+      if (cJSON_IsString(i) && strcmp(i->string, "host") &&
+          strcmp(i->string, "token"))
         ok &= nvs_set_str(configStore, i->string, i->valuestring) == ESP_OK;
     if (ok)
       ok = nvs_commit(configStore) == ESP_OK;
@@ -292,6 +315,13 @@ string health() {
   if (out.empty() || out.back() != '}')
     return "{}";
   out.pop_back();
+  if (sys.v.equals(gpsFix, true) && std::isfinite(sys.gps.hdop))
+    out += ",\"hdop\":" + std::to_string(sys.gps.hdop);
+  out += ",\"mqtt\":" + string(sys.connected ? "true" : "false") +
+         ",\"ip\":" + (ipReady ? "true" : "false") + ",\"otaSafe\":" +
+         (sys.update.safe(sys.v) && !sys.critical ? "true" : "false");
+  if (sys.v.has(signalStrength))
+    out += ",\"signalDbm\":" + sys.v[signalStrength].value();
   return out + ",\"canFrames\":" + std::to_string(framesSeen.load()) +
          ",\"storageMounted\":" + (journal ? "true" : "false") + "}";
 }
@@ -313,7 +343,11 @@ static void console() {
     if (!skip && !buf.empty()) {
       if (buf == "health")
         puts(health().c_str());
-      else if (buf == "pair") {
+      else if (buf == "owner-reset " + string(identity) && !linked &&
+               okToResetOwner()) {
+        puts("BLE owner removed. Restarting.");
+        esp_restart();
+      } else if (buf == "pair") {
         pairUntil = seconds() + 90;
         puts("Pairing window 90s");
       } else if (buf == "log") {
@@ -398,6 +432,7 @@ extern "C" void app_main() {
     auto t = seconds();
     if (prev != t) {
       prev = t;
+      expireTransfer(false);
       bool sleep = false;
       {
         Guard g(sys.guard);
@@ -424,7 +459,7 @@ extern "C" void app_main() {
                     sys.v.now >= 15);
         checked = true;
       }
-      if (t - saved >= 120 || sleep) {
+      if (t - saved >= 60 || sleep) {
         saveSnapshot();
         saved = t;
       }
