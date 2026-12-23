@@ -1,0 +1,501 @@
+{
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "type": "object",
+ "properties": {
+  "schemaVersion": {
+   "const": 1
+  },
+  "simulation": {
+   "type": "boolean"
+  },
+  "deviceId": {
+   "type": [
+    "string",
+    "null"
+   ]
+  },
+  "vehicleId": {
+   "type": [
+    "string",
+    "null"
+   ]
+  },
+  "firmwareVersion": {
+   "type": [
+    "string",
+    "null"
+   ]
+  },
+  "hardwareVersion": {
+   "type": [
+    "string",
+    "null"
+   ]
+  },
+  "bootId": {
+   "type": [
+    "string",
+    "null"
+   ]
+  },
+  "uptime": {
+   "type": [
+    "number",
+    "null"
+   ]
+  },
+  "timestamp": {
+   "type": [
+    "string",
+    "null"
+   ]
+  },
+  "lastUpdated": {
+   "type": [
+    "string",
+    "null"
+   ]
+  },
+  "isOnline": {
+   "type": [
+    "boolean",
+    "null"
+   ]
+  },
+  "connectionType": {
+   "type": [
+    "string",
+    "null"
+   ]
+  },
+  "signalStrength": {
+   "type": [
+    "number",
+    "null"
+   ]
+  },
+  "mobileOperator": {
+   "type": [
+    "string",
+    "null"
+   ]
+  },
+  "networkType": {
+   "type": [
+    "string",
+    "null"
+   ]
+  },
+  "securityState": {
+   "type": [
+    "string",
+    "null"
+   ]
+  },
+  "alarmState": {
+   "type": [
+    "boolean",
+    "null"
+   ]
+  },
+  "engineState": {
+   "type": [
+    "string",
+    "null"
+   ]
+  },
+  "engineStartType": {
+   "type": [
+    "string",
+    "null"
+   ]
+  },
+  "engineStartedAt": {
+   "type": [
+    "string",
+    "null"
+   ]
+  },
+  "engineStopAt": {
+   "type": [
+    "string",
+    "null"
+   ]
+  },
+  "engineTemperature": {
+   "type": [
+    "number",
+    "null"
+   ]
+  },
+  "cabinTemperature": {
+   "type": [
+    "number",
+    "null"
+   ]
+  },
+  "cabinHumidity": {
+   "type": [
+    "number",
+    "null"
+   ]
+  },
+  "pressure": {
+   "type": [
+    "number",
+    "null"
+   ]
+  },
+  "outsideTemperature": {
+   "type": [
+    "number",
+    "null"
+   ]
+  },
+  "transmissionTemperature": {
+   "type": [
+    "number",
+    "null"
+   ]
+  },
+  "batteryVoltage": {
+   "type": [
+    "number",
+    "null"
+   ]
+  },
+  "backupBatteryVoltage": {
+   "type": [
+    "number",
+    "null"
+   ]
+  },
+  "backupBatteryPercentage": {
+   "type": [
+    "number",
+    "null"
+   ]
+  },
+  "fuelLevelLiters": {
+   "type": [
+    "number",
+    "null"
+   ]
+  },
+  "fuelTankCapacity": {
+   "type": [
+    "number",
+    "null"
+   ]
+  },
+  "fuelPercentage": {
+   "type": [
+    "number",
+    "null"
+   ]
+  },
+  "estimatedRange": {
+   "type": [
+    "number",
+    "null"
+   ]
+  },
+  "averageFuelConsumption": {
+   "type": [
+    "number",
+    "null"
+   ]
+  },
+  "odometer": {
+   "type": [
+    "number",
+    "null"
+   ]
+  },
+  "tripDistance": {
+   "type": [
+    "number",
+    "null"
+   ]
+  },
+  "speed": {
+   "type": [
+    "number",
+    "null"
+   ]
+  },
+  "rpm": {
+   "type": [
+    "number",
+    "null"
+   ]
+  },
+  "gearPosition": {
+   "type": [
+    "string",
+    "null"
+   ]
+  },
+  "currentGear": {
+   "type": [
+    "number",
+    "null"
+   ]
+  },
+  "driverDoor": {
+   "type": [
+    "boolean",
+    "null"
+   ]
+  },
+  "frontPassengerDoor": {
+   "type": [
+    "boolean",
+    "null"
+   ]
+  },
+  "rearLeftDoor": {
+   "type": [
+    "boolean",
+    "null"
+   ]
+  },
+  "rearRightDoor": {
+   "type": [
+    "boolean",
+    "null"
+   ]
+  },
+  "trunk": {
+   "type": [
+    "boolean",
+    "null"
+   ]
+  },
+  "hood": {
+   "type": [
+    "boolean",
+    "null"
+   ]
+  },
+  "headlights": {
+   "type": [
+    "boolean",
+    "null"
+   ]
+  },
+  "parkingBrake": {
+   "type": [
+    "boolean",
+    "null"
+   ]
+  },
+  "latitude": {
+   "type": [
+    "number",
+    "null"
+   ]
+  },
+  "longitude": {
+   "type": [
+    "number",
+    "null"
+   ]
+  },
+  "altitude": {
+   "type": [
+    "number",
+    "null"
+   ]
+  },
+  "heading": {
+   "type": [
+    "number",
+    "null"
+   ]
+  },
+  "gpsAccuracy": {
+   "type": [
+    "number",
+    "null"
+   ]
+  },
+  "satellites": {
+   "type": [
+    "number",
+    "null"
+   ]
+  },
+  "gpsFix": {
+   "type": [
+    "boolean",
+    "null"
+   ]
+  },
+  "gpsTimestamp": {
+   "type": [
+    "string",
+    "null"
+   ]
+  },
+  "diagnosticErrors": {
+   "type": [
+    "string",
+    "null"
+   ]
+  },
+  "capabilities": {
+   "type": [
+    "string",
+    "null"
+   ]
+  },
+  "powerMode": {
+   "type": [
+    "string",
+    "null"
+   ]
+  },
+  "lastError": {
+   "type": [
+    "string",
+    "null"
+   ]
+  },
+  "systemMode": {
+   "type": [
+    "string",
+    "null"
+   ]
+  },
+  "intakeTemperature": {
+   "type": [
+    "number",
+    "null"
+   ]
+  },
+  "engineLoad": {
+   "type": [
+    "number",
+    "null"
+   ]
+  },
+  "throttle": {
+   "type": [
+    "number",
+    "null"
+   ]
+  },
+  "fuelRate": {
+   "type": [
+    "number",
+    "null"
+   ]
+  },
+  "networkIp": {
+   "type": [
+    "string",
+    "null"
+   ]
+  },
+  "motion": {
+   "type": [
+    "boolean",
+    "null"
+   ]
+  },
+  "externalPower": {
+   "type": [
+    "boolean",
+    "null"
+   ]
+  },
+  "metadata": {
+   "type": "object",
+   "additionalProperties": {
+    "type": "object",
+    "required": [
+     "source",
+     "available",
+     "fresh",
+     "trusted",
+     "ttl",
+     "age",
+     "received"
+    ]
+   }
+  }
+ },
+ "required": [
+  "schemaVersion",
+  "simulation",
+  "deviceId",
+  "vehicleId",
+  "firmwareVersion",
+  "hardwareVersion",
+  "bootId",
+  "uptime",
+  "timestamp",
+  "lastUpdated",
+  "isOnline",
+  "connectionType",
+  "signalStrength",
+  "mobileOperator",
+  "networkType",
+  "securityState",
+  "alarmState",
+  "engineState",
+  "engineStartType",
+  "engineStartedAt",
+  "engineStopAt",
+  "engineTemperature",
+  "cabinTemperature",
+  "cabinHumidity",
+  "pressure",
+  "outsideTemperature",
+  "transmissionTemperature",
+  "batteryVoltage",
+  "backupBatteryVoltage",
+  "backupBatteryPercentage",
+  "fuelLevelLiters",
+  "fuelTankCapacity",
+  "fuelPercentage",
+  "estimatedRange",
+  "averageFuelConsumption",
+  "odometer",
+  "tripDistance",
+  "speed",
+  "rpm",
+  "gearPosition",
+  "currentGear",
+  "driverDoor",
+  "frontPassengerDoor",
+  "rearLeftDoor",
+  "rearRightDoor",
+  "trunk",
+  "hood",
+  "headlights",
+  "parkingBrake",
+  "latitude",
+  "longitude",
+  "altitude",
+  "heading",
+  "gpsAccuracy",
+  "satellites",
+  "gpsFix",
+  "gpsTimestamp",
+  "diagnosticErrors",
+  "capabilities",
+  "powerMode",
+  "lastError",
+  "systemMode",
+  "intakeTemperature",
+  "engineLoad",
+  "throttle",
+  "fuelRate",
+  "networkIp",
+  "motion",
+  "externalPower"
+ ],
+ "additionalProperties": false
+}

@@ -1,0 +1,29 @@
+<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Nova Auto · Стенд</title>
+<style>
+*{box-sizing:border-box}body{margin:0 auto;max-width:920px;padding:36px 20px;font:16px/1.5 system-ui;color:#ecf5f8;background:#080e15}header{font-weight:bold;letter-spacing:4px}small,aside{color:#92adbf}aside{font-size:14px}small{letter-spacing:0}b{color:#72f1ed}h1{font-size:clamp(28px,6vw,46px);margin:22px 0 0}main{display:grid;grid-template-columns:repeat(auto-fit,minmax(168px,1fr));gap:10px;margin:26px 0}article,section{border:1px solid #263541;border-radius:16px;background:#101b25;padding:18px}article span{display:block;font-size:21px;font-weight:600;margin-top:8px}article em{font-size:14px;color:#a6bbc9;font-style:normal}form{display:flex;flex-wrap:wrap;gap:8px;margin:16px 0}input,select,button{font:inherit;background:#182835;color:inherit;padding:12px;border:1px solid #375165;border-radius:12px;max-width:100%}input,select{flex:1;min-width:215px}button{cursor:pointer}button:hover,form button{background:#75ede8;color:#091720}output{color:#ffd377}summary{cursor:pointer;margin-top:20px}pre{overflow:auto;color:#aeccdc}section div{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px}
+</style>
+<header>NOVA AUTO &nbsp; <small>СТЕНД · 0.1.0</small></header>
+<h1>LADA Granta</h1><b id="link">Подключение…</b>
+<main id="cards"></main>
+<section>
+<strong>Симулятор оборудования</strong>
+<aside>Действия изменяют только виртуальный автомобиль. Вставьте временный код из окна Run_Simulator.</aside>
+<form id="choose"><input type="password" id="key" autocomplete="off" placeholder="Код из консоли" required><select id="scene"></select><button>Применить</button></form>
+<div id="ops"></div><output id="result"></output>
+</section>
+<details><summary>JSON · актуальность и источник данных</summary><pre id="data"></pre></details>
+<script>
+const el=id=>document.getElementById(id);
+const scenes=['Под охраной','Снято с охраны','Двигатель выключен','Прогрев','Прогрев завершится через 5 с','Дверь водителя','Багажник','Капот','Низкое напряжение','Мало топлива','Потеря интернета','Нет GPS','Сеть восстановлена','Движение','Тревога','Запуск отклонён','Перезапуск','Нет датчика','Ошибка OTA','Сбой записи'];
+scenes.forEach((s,i)=>el('scene').add(new Option((i+1)+' · '+s,i+1)));
+const labels={open:'Снято',armed:'Под охраной',alarm:'Тревога',off:'Выключен',running:'Работает',error:'Ошибка',true:'Да',false:'Нет'};
+const metrics=[['Охрана','securityState'],['Двигатель','engineState'],['Скорость','speed',' км/ч'],['Селектор','gearPosition'],['Салон','cabinTemperature',' °C'],['Питание','batteryVoltage',' В'],['Топливо','fuelLevelLiters',' л'],['Есть GPS','gpsFix'],['Дверь открыта','driverDoor'],['Багажник открыт','trunk'],['Капот открыт','hood'],['Последний сбой','lastError']];
+const values=metrics.map(([s])=>{const a=document.createElement('article');const m=document.createElement('em');m.textContent=s;const v=document.createElement('span');a.append(m,v);el('cards').append(a);return v});
+async function refresh(){try{const d=await (await fetch('/details')).json();el('link').textContent=d.deviceId+' · '+(d.isOnline?'Сеть доступна':'Нет интернета')+' · '+d.uptime+' с';metrics.forEach(([,k,u],i)=>{values[i].textContent=d[k]==null?'—':(labels[d[k]]??d[k])+(u||'')});el('data').textContent=JSON.stringify(d,null,2)}catch{el('link').textContent='Нет связи с симулятором';values.forEach(v=>v.textContent='—')}}
+async function post(path,body){try{let r=await fetch(path,{method:'POST',headers:{Authorization:'Bearer '+el('key').value.trim(),'Content-Type':'application/json'},body:JSON.stringify(body)});el('result').textContent=r.ok?((await r.json()).status??'Сценарий применён'):'Проверьте код и параметры';await refresh()}catch{el('result').textContent='Сервер недоступен'}}
+el('choose').onsubmit=e=>{e.preventDefault();post('/scenario',{id:+el('scene').value})};
+const iso=n=>new Date(Date.now()+n).toISOString().slice(0,19)+'Z';
+for(const [operation,name] of Object.entries({arm:'Поставить',disarm:'Снять',start:'Прогрев',extend:'+ 5 мин',stop:'Завершить',trunk:'Багажник'})){let b=document.createElement('button');b.textContent=name;b.onclick=()=>post('/commands',{operation,requestId:crypto.randomUUID(),deviceId:'NOVA-DEMO-001',schemaVersion:1,params:{minutes:15},authorization:'sim-owner',createdAt:iso(0),expiresAt:iso(15)});el('ops').append(b)}
+refresh();setInterval(refresh,1500)
+</script></html>

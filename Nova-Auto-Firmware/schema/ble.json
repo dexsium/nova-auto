@@ -1,0 +1,127 @@
+{
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "type": "object",
+ "properties": {
+  "v": {
+   "const": 1
+  },
+  "id": {
+   "type": "string",
+   "pattern": "^[a-zA-Z0-9._-]{1,48}$"
+  },
+  "seq": {
+   "type": "integer",
+   "minimum": 0
+  },
+  "firmware": {
+   "type": "string"
+  },
+  "uptime": {
+   "type": "integer"
+  },
+  "simulation": {
+   "type": "boolean"
+  },
+  "temp": {
+   "type": "number"
+  },
+  "inside": {
+   "type": "number"
+  },
+  "outside": {
+   "type": "number"
+  },
+  "oil": {
+   "type": "number"
+  },
+  "fuel": {
+   "type": "number"
+  },
+  "range": {
+   "type": "number"
+  },
+  "volts": {
+   "type": "number"
+  },
+  "odo": {
+   "type": "number"
+  },
+  "speed": {
+   "type": "number"
+  },
+  "rpm": {
+   "type": "number"
+  },
+  "heading": {
+   "type": "number"
+  },
+  "sat": {
+   "type": "number"
+  },
+  "accuracy": {
+   "type": "number"
+  },
+  "lat": {
+   "type": "number"
+  },
+  "lon": {
+   "type": "number"
+  },
+  "currentGear": {
+   "type": "number"
+  },
+  "security": {
+   "type": "string"
+  },
+  "engine": {
+   "type": "string"
+  },
+  "source": {
+   "type": "string"
+  },
+  "gear": {
+   "type": "string"
+  },
+  "driverDoor": {
+   "type": "boolean"
+  },
+  "frontPassengerDoor": {
+   "type": "boolean"
+  },
+  "rearLeftDoor": {
+   "type": "boolean"
+  },
+  "rearRightDoor": {
+   "type": "boolean"
+  },
+  "trunk": {
+   "type": "boolean"
+  },
+  "hood": {
+   "type": "boolean"
+  },
+  "brake": {
+   "type": "boolean"
+  },
+  "lights": {
+   "type": "boolean"
+  }
+ },
+ "required": [
+  "v",
+  "id",
+  "seq",
+  "simulation",
+  "firmware",
+  "uptime"
+ ],
+ "dependentRequired": {
+  "lat": [
+   "lon"
+  ],
+  "lon": [
+   "lat"
+  ]
+ },
+ "additionalProperties": false
+}

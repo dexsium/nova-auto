@@ -1,0 +1,54 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "required": [
+    "requestId",
+    "schemaVersion",
+    "deviceId",
+    "operation",
+    "createdAt",
+    "expiresAt",
+    "authorization",
+    "params"
+  ],
+  "properties": {
+    "requestId": {
+      "type": "string",
+      "pattern": "^[a-zA-Z0-9._-]{1,64}$"
+    },
+    "deviceId": {
+      "type": "string"
+    },
+    "schemaVersion": {
+      "const": 1
+    },
+    "operation": {
+      "enum": [
+        "arm",
+        "disarm",
+        "start",
+        "stop",
+        "extend",
+        "status",
+        "trunk"
+      ]
+    },
+    "createdAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "expiresAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "authorization": {
+      "enum": [
+        "sim-owner",
+        "broker-acl"
+      ]
+    },
+    "params": {
+      "type": "object"
+    }
+  }
+}

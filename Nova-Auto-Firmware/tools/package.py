@@ -2,8 +2,8 @@
 import sys, json, shutil, pathlib, hashlib, subprocess, datetime, struct, os
 P=pathlib.Path
 mb,profile=sys.argv[1:3]
-build=P('build')
-out=P('kit')
+build=P(sys.argv[3] if len(sys.argv)>3 else 'build')
+out=build/'kit' if len(sys.argv)>3 else P('kit')
 out.mkdir(exist_ok=True)
 args=json.loads((build/'flasher_args.json').read_text())
 files=args['flash_files']
@@ -37,6 +37,7 @@ subprocess.run(cmd,cwd=build,check=True)
 shutil.copy(build/'merged-firmware.bin',out)
 for f in ('flash_args','flasher_args.json'):shutil.copy(build/f,out)
 for f in ('Flash_Firmware.ps1','Flash_Firmware.bat','Monitor_Device.bat','README_RU.md'):shutil.copy(f,out)
+if len(sys.argv)==3 and P('size.txt').exists():shutil.copy('size.txt',out)
 if P('dependencies.lock').exists():shutil.copy('dependencies.lock',out)
 meta={'version':'0.1.0','commit':os.getenv('GITHUB_SHA','local'),'date':datetime.datetime.now(datetime.timezone.utc).isoformat(),'idf':'5.5.6','controller':'ESP32-WROOM-32E-N'+mb,'flashMB':int(mb),'profile':profile,'features':['simulation'] if profile=='SIMULATION' else ['ble-read','nvs','opt-in-i2c','listen-only-twai','opt-in-pppos','mqtts'],'physicalCommands':False,'slots':slots,'size':size,'sha256':hashlib.sha256((out/'nova-auto.bin').read_bytes()).hexdigest()}
 (out/'manifest.json').write_text(json.dumps(meta,indent=2))

@@ -1,4 +1,5 @@
 #include "cJSON.h"
+#include "driver/uart.h"
 #include "esp_flash.h"
 #include "esp_mac.h"
 #include "esp_pm.h"
@@ -33,11 +34,65 @@ bool loadString(const char *key, char *dest, size_t cap) {
   return configStore && nvs_get_str(configStore, key, dest, &cap) == ESP_OK &&
          *dest;
 }
+static bool setBoard(const string &data) {
+  if (simulated || !configStore)
+    return false;
+  cJSON *j =
+      cJSON_ParseWithLengthOpts(data.c_str(), data.size() + 1, nullptr, true);
+  if (!cJSON_IsObject(j)) {
+    cJSON_Delete(j);
+    return false;
+  }
+  BoardProfile b{};
+  bool confirm = false, valid = true;
+  for (auto i = j->child; i; i = i->next) {
+    string key = i->string;
+    if (key == "confirm") {
+      confirm = cJSON_IsString(i) && !strcmp(i->valuestring, identity);
+      continue;
+    }
+    if (!cJSON_IsNumber(i) || i->valuedouble != i->valueint) {
+      valid = false;
+      break;
+    }
+    int n = i->valueint;
+    if (key == "sda")
+      b.sda = n;
+    else if (key == "scl")
+      b.scl = n;
+    else if (key == "rx")
+      b.rx = n;
+    else if (key == "tx")
+      b.tx = n;
+    else if (key == "can_rx")
+      b.can_rx = n;
+    else if (key == "can_tx")
+      b.can_tx = n;
+    else if (key == "bus_kbit")
+      b.bus_kbit = n;
+    else if (key == "wake")
+      b.wake = n;
+    else if (key == "cmux" && (n == 0 || n == 1))
+      b.cmux = n != 0;
+    else
+      valid = false;
+  }
+  cJSON_Delete(j);
+  if (!valid || !confirm || !pinsSafe(b))
+    return false;
+  Record<BoardProfile> r{1, b};
+  r.seal();
+  return storeBlob(configStore, "pins", &r, sizeof r);
+}
 static bool storage() {
   if (nvs_flash_init() != ESP_OK ||
       nvs_open(simulated ? "sim" : "nova", NVS_READWRITE, &configStore) !=
           ESP_OK)
     return false;
+  Record<BoardProfile> bp{};
+  if (!simulated && readBlob(configStore, "pins", &bp, sizeof bp) &&
+      bp.valid() && pinsSafe(bp.body))
+    io = bp.body;
   Record<Settings> a{}, b{};
   bool ra = readBlob(configStore, "cfgA", &a, sizeof a),
        rb = readBlob(configStore, "cfgB", &b, sizeof b);
@@ -158,6 +213,9 @@ bool setConfig(const string &data, bool usb) {
   }
   if (!c.valid())
     ok = false;
+  if (usb && cJSON_GetObjectItemCaseSensitive(j, "host") &&
+      !cJSON_GetObjectItemCaseSensitive(j, "token"))
+    ok = false;
   if (ok && usb) {
     for (auto i = j->child; i; i = i->next)
       if (cJSON_IsString(i))
@@ -198,13 +256,20 @@ string health() {
            sys.history.events.overflow, sys.history.points.overflow,
            sys.history.trips.overflow,
            modemBeat ? unsigned(seconds()) - modemBeat : 0);
-  return b;
+  string out = b;
+  if (out.empty() || out.back() != '}')
+    return "{}";
+  out.pop_back();
+  return out + ",\"canFrames\":" + std::to_string(framesSeen.load()) + "}";
 }
+static bool uartOk = false;
 static void console() {
   static string buf;
   static bool skip = false;
   char ch;
-  for (int n = 0; n < 128 && read(STDIN_FILENO, &ch, 1) == 1; n++) {
+  for (int n = 0; n < 128 && (uartOk ? uart_read_bytes(UART_NUM_0, &ch, 1, 0)
+                                     : read(STDIN_FILENO, &ch, 1)) == 1;
+       n++) {
     if (ch != '\r' && ch != '\n') {
       if (buf.size() < 1024)
         buf += ch;
@@ -229,14 +294,17 @@ static void console() {
       } else if (simulated && buf.rfind("sim ", 0) == 0) {
         Guard g(sys.guard);
         sys.scenario(atoi(buf.c_str() + 4));
-      } else if (buf.rfind("cfg ", 0) == 0)
+      } else if (buf.rfind("board ", 0) == 0)
+        puts(setBoard(buf.substr(6)) ? "Board stored. Restart to apply."
+                                     : "Board rejected");
+      else if (buf.rfind("cfg ", 0) == 0)
         puts(setConfig(buf.substr(4), true)
                  ? "Saved. Reboot for network changes."
                  : "Invalid configuration");
       else if (!simulated && buf == "update")
         checkUpdate();
       else
-        puts("health log state pair cfg update sim");
+        puts("health log state pair cfg board update sim");
     }
     buf.clear();
     skip = false;
@@ -277,6 +345,8 @@ extern "C" void app_main() {
   pm.max_freq_mhz = 240;
   esp_pm_configure(&pm);
   fcntl(STDIN_FILENO, F_SETFL, O_NONBLOCK);
+  uartOk = uart_is_driver_installed(UART_NUM_0) ||
+           uart_driver_install(UART_NUM_0, 2048, 0, 0, nullptr, 0) == ESP_OK;
   printf("Nova Auto %s %s %s. USB: pair\n", version, board, identity);
   if (!simulated)
     initHardware();

@@ -24,6 +24,22 @@ constexpr char board[] = "ESP32-WROOM-32E-N4";
 inline Sec seconds() { return esp_timer_get_time() / 1000000; }
 inline void waitMs(unsigned ms) { vTaskDelay(pdMS_TO_TICKS(ms)); }
 extern SystemManager sys;
+struct BoardProfile {
+  int sda = CONFIG_NOVA_SDA, scl = CONFIG_NOVA_SCL, rx = CONFIG_NOVA_RX,
+      tx = CONFIG_NOVA_TX;
+  int can_rx = CONFIG_NOVA_CAN_RX, can_tx = CONFIG_NOVA_CAN_TX,
+      bus_kbit = CONFIG_NOVA_BUS_KBIT, wake = CONFIG_NOVA_WAKE;
+  bool cmux =
+#ifdef CONFIG_NOVA_CMUX
+      true;
+#else
+      false;
+#endif
+};
+extern BoardProfile io;
+bool pinsSafe(const BoardProfile &config);
+extern std::atomic<uint32_t> framesSeen;
+
 using Guard = std::lock_guard<std::mutex>;
 extern std::atomic<bool> linked, ipReady;
 extern std::atomic<unsigned> pairUntil, modemBeat;

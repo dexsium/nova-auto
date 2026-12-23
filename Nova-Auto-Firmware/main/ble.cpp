@@ -1,8 +1,8 @@
-#include "runtime.hpp"
 #include "host/ble_hs.h"
 #include "host/util/util.h"
 #include "nimble/nimble_port.h"
 #include "nimble/nimble_port_freertos.h"
+#include "runtime.hpp"
 #include "services/gap/ble_svc_gap.h"
 #include "services/gatt/ble_svc_gatt.h"
 extern "C" void ble_store_config_init(void);
@@ -79,8 +79,8 @@ int access(uint16_t conn, uint16_t, ble_gatt_access_ctxt *ctxt, void *arg) {
   }
   if (ctxt->offset > out.size())
     return BLE_ATT_ERR_INVALID_OFFSET;
-  return os_mbuf_append(ctxt->om, out.data() + ctxt->offset,
-                        out.size() - ctxt->offset)
+  // ble_gatts_val_access applies the offset to this complete cached value.
+  return os_mbuf_append(ctxt->om, out.data(), out.size())
              ? BLE_ATT_ERR_INSUFFICIENT_RES
              : 0;
 }

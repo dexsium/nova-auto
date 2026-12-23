@@ -4,6 +4,8 @@
 #include "esp_sleep.h"
 #include "runtime.hpp"
 namespace nova {
+BoardProfile io;
+std::atomic<uint32_t> framesSeen{0};
 namespace {
 struct Device {
   i2c_master_dev_handle_t h = nullptr;
@@ -87,22 +89,20 @@ Device lis, adc;
 i2c_master_bus_handle_t bus = nullptr;
 bool climate = false, acc = false, voltage = false, can = false;
 struct VehicleDiagnostics {
-  uint32_t frames = 0;
+
   void start() {
-    if (CONFIG_NOVA_CAN_RX < 0 || CONFIG_NOVA_CAN_TX < 0 ||
-        !CONFIG_NOVA_BUS_KBIT)
+    if (io.can_rx < 0 || io.can_tx < 0 || !io.bus_kbit)
       return;
     twai_general_config_t g = TWAI_GENERAL_CONFIG_DEFAULT(
-        gpio_num_t(CONFIG_NOVA_CAN_TX), gpio_num_t(CONFIG_NOVA_CAN_RX),
-        TWAI_MODE_LISTEN_ONLY);
+        gpio_num_t(io.can_tx), gpio_num_t(io.can_rx), TWAI_MODE_LISTEN_ONLY);
     g.tx_queue_len = 0;
     g.rx_queue_len = 32;
     twai_timing_config_t t = TWAI_TIMING_CONFIG_500KBITS();
-    if (CONFIG_NOVA_BUS_KBIT == 250)
+    if (io.bus_kbit == 250)
       t = TWAI_TIMING_CONFIG_250KBITS();
-    else if (CONFIG_NOVA_BUS_KBIT == 125)
+    else if (io.bus_kbit == 125)
       t = TWAI_TIMING_CONFIG_125KBITS();
-    else if (CONFIG_NOVA_BUS_KBIT != 500)
+    else if (io.bus_kbit != 500)
       return;
     twai_filter_config_t f = TWAI_FILTER_CONFIG_ACCEPT_ALL();
     can = twai_driver_install(&g, &t, &f) == ESP_OK && twai_start() == ESP_OK;
@@ -110,7 +110,7 @@ struct VehicleDiagnostics {
   void poll() {
     twai_message_t packet{};
     for (int i = 0; i < 32 && twai_receive(&packet, 0) == ESP_OK; i++)
-      frames++;
+      framesSeen++;
   }
 } diagnostics;
 void detect() {
@@ -124,37 +124,39 @@ void detect() {
     voltage = adc.detect(bus, 0x48, 0, 0);
 }
 bool validPin(int p) {
-  return p < 0 || (GPIO_IS_VALID_GPIO(p) && p != 0 && p != 1 && p != 2 &&
-                   p != 3 && p != 5 && p != 12 && p != 15 && (p < 6 || p > 11));
+  return p == -1 ||
+         (p >= 0 && p < 40 && p != 37 && p != 38 && GPIO_IS_VALID_GPIO(p) &&
+          p != 0 && p != 1 && p != 2 && p != 3 && p != 5 && p != 12 &&
+          p != 15 && (p < 6 || p > 11));
 }
 } // namespace
-bool pinsSafe() {
-  constexpr int pins[] = {CONFIG_NOVA_SDA,    CONFIG_NOVA_SCL,
-                          CONFIG_NOVA_RX,     CONFIG_NOVA_TX,
-                          CONFIG_NOVA_CAN_RX, CONFIG_NOVA_CAN_TX,
-                          CONFIG_NOVA_WAKE,   CONFIG_NOVA_RESET};
+bool pinsSafe(const BoardProfile &io) {
+  const int pins[] = {io.sda,    io.scl,    io.rx,   io.tx,
+                      io.can_rx, io.can_tx, io.wake, CONFIG_NOVA_RESET};
   for (auto p : pins)
     if (!validPin(p) ||
         (p >= 0 && std::count(std::begin(pins), std::end(pins), p) > 1))
       return false;
-  for (auto p : {CONFIG_NOVA_SDA, CONFIG_NOVA_SCL, CONFIG_NOVA_TX,
-                 CONFIG_NOVA_CAN_TX, CONFIG_NOVA_RESET})
+  for (auto p : {io.sda, io.scl, io.tx, io.can_tx, CONFIG_NOVA_RESET})
     if (p > 33)
       return false;
-  return true;
+  return (io.sda < 0) == (io.scl < 0) && (io.tx < 0) == (io.rx < 0) &&
+         (io.can_rx < 0) == (io.can_tx < 0) &&
+         (io.bus_kbit == 0 || io.bus_kbit == 125 || io.bus_kbit == 250 ||
+          io.bus_kbit == 500);
 }
 void initHardware() {
-  if (!pinsSafe()) {
+  if (!pinsSafe(io)) {
     event("SYSTEM", "invalid_pins", "ERROR");
     return;
   }
   diagnostics.start();
-  if (CONFIG_NOVA_SDA < 0 || CONFIG_NOVA_SCL < 0)
+  if (io.sda < 0 || io.scl < 0)
     return;
   i2c_master_bus_config_t b{};
   b.i2c_port = I2C_NUM_0;
-  b.sda_io_num = gpio_num_t(CONFIG_NOVA_SDA);
-  b.scl_io_num = gpio_num_t(CONFIG_NOVA_SCL);
+  b.sda_io_num = gpio_num_t(io.sda);
+  b.scl_io_num = gpio_num_t(io.scl);
   b.clk_source = I2C_CLK_SRC_DEFAULT;
   b.glitch_ignore_cnt = 7;
   if (i2c_new_master_bus(&b, &bus) == ESP_OK)
@@ -193,8 +195,12 @@ void sensors() {
   next = now + 5;
   if (can) {
     twai_status_info_t info{};
-    if (twai_get_status_info(&info) == ESP_OK && info.rx_missed_count)
+    static uint32_t missed = 0;
+    if (twai_get_status_info(&info) == ESP_OK &&
+        info.rx_missed_count != missed) {
+      missed = info.rx_missed_count;
       event("DIAGNOSTICS", "rx_overrun", "WARN");
+    }
   }
   if (climate) {
     double t, h, p;
@@ -244,15 +250,14 @@ void suspendHardware() {
     twai_stop();
   if (climate)
     bme.write(0xf4, 0);
-  if (acc && CONFIG_NOVA_WAKE >= 0 &&
-      rtc_gpio_is_valid_gpio(gpio_num_t(CONFIG_NOVA_WAKE))) {
+  if (acc && io.wake >= 0 && rtc_gpio_is_valid_gpio(gpio_num_t(io.wake))) {
     lis.write(0x20, 0x2f);
     lis.write(0x21, 0x01);
     lis.write(0x32, 12);
     lis.write(0x33, 2);
     lis.write(0x30, 0x2a);
     lis.write(0x22, 0x40);
-    esp_sleep_enable_ext0_wakeup(gpio_num_t(CONFIG_NOVA_WAKE), 1);
+    esp_sleep_enable_ext0_wakeup(gpio_num_t(io.wake), 1);
   } else if (acc)
     lis.write(0x20, 0);
 }

@@ -1,0 +1,51 @@
+name: Firmware tests
+on:
+  push:
+    paths: ['Nova-Auto-Firmware/**', '.github/workflows/firmware-tests.yml']
+  pull_request:
+    paths: ['Nova-Auto-Firmware/**', '.github/workflows/firmware-tests.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  unity:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: Nova-Auto-Firmware
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: ThrowTheSwitch/Unity
+          ref: v2.6.1
+          path: Unity
+          persist-credentials: false
+      - name: Unity and address/undefined behavior sanitizers
+        run: |
+          gcc -c ../Unity/src/unity.c -o unity.o
+          g++ -std=c++17 -Wall -Wextra -Werror -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer -no-pie -I../Unity/src -DUSE_UNITY -Icomponents/core components/core/*.cpp tests/unit/test_core.cpp unity.o -pthread -o test-core
+          ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 ./test-core
+  contract:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.47.9'
+          channel: stable
+          cache: true
+      - name: Validate schemas and Flutter decoder
+        run: |
+          python -m pip install jsonschema==4.23.0
+          cd Nova-Auto-Firmware
+          g++ -std=c++17 -O2 -Icomponents/core components/core/*.cpp tools/simulator/host.cpp -o /tmp/nova-simulator
+          python tests/integration/contract.py /tmp/nova-simulator
+          cd ..
+          flutter pub get
+          cp Nova-Auto-Firmware/tests/integration/flutter_contract.dart test/contract_test.dart
+          NOVA_EXE=/tmp/nova-simulator flutter test test/contract_test.dart

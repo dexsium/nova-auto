@@ -11,7 +11,7 @@
 #include "runtime.hpp"
 #include <ctime>
 namespace nova {
-bool pinsSafe();
+
 namespace {
 esp_mqtt_client_handle_t mqtt = nullptr;
 std::atomic<bool> online{false};
@@ -267,8 +267,8 @@ void modem(void *) {
   char apn[64]{};
   loadString("apn", apn, sizeof apn);
   esp_modem_dte_config_t uart = ESP_MODEM_DTE_DEFAULT_CONFIG();
-  uart.uart_config.tx_io_num = CONFIG_NOVA_TX;
-  uart.uart_config.rx_io_num = CONFIG_NOVA_RX;
+  uart.uart_config.tx_io_num = io.tx;
+  uart.uart_config.rx_io_num = io.rx;
   uart.uart_config.rts_io_num = -1;
   uart.uart_config.cts_io_num = -1;
   esp_modem_dce_config_t dc = ESP_MODEM_DCE_DEFAULT_CONFIG(apn);
@@ -305,10 +305,8 @@ void modem(void *) {
       deadline = now + 5;
       retry.reset();
     }
-#ifndef CONFIG_NOVA_CMUX
-    if (dialing)
+    if (dialing && !io.cmux)
       continue;
-#endif
     if (now >= nextStatus) {
       nextStatus = now + 45;
       if (!dialing && nova_sync(dce) != ESP_OK) {
@@ -392,11 +390,7 @@ void modem(void *) {
         sys.dirty = true;
     }
     if (!dialing && registered && *apn) {
-#ifdef CONFIG_NOVA_CMUX
-      constexpr auto mode = ESP_MODEM_MODE_CMUX;
-#else
-      constexpr auto mode = ESP_MODEM_MODE_DATA;
-#endif
+      const auto mode = io.cmux ? ESP_MODEM_MODE_CMUX : ESP_MODEM_MODE_DATA;
       if (esp_modem_set_mode(dce, mode) == ESP_OK) {
         dialing = true;
         deadline = now + 60;
@@ -410,7 +404,7 @@ void modem(void *) {
 }
 } // namespace
 void startNetwork() {
-  if (!pinsSafe() || CONFIG_NOVA_RX < 0 || CONFIG_NOVA_TX < 0)
+  if (!pinsSafe(io) || io.rx < 0 || io.tx < 0)
     return;
   if (esp_netif_init() != ESP_OK || esp_event_loop_create_default() != ESP_OK) {
     event("NETWORK", "init_failed", "ERROR");
