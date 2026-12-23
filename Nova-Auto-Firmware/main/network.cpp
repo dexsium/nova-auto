@@ -112,38 +112,52 @@ void mqttEvent(void *, esp_event_base_t, int32_t id, void *data) {
   }
 }
 void spool() {
-  Guard g(sys.guard);
-  auto &h = sys.history;
-  if (pending >= 0 && acked == pending) {
-    if (queueKind == 1 && h.events.used && h.events.at(0).id == queueId)
-      h.events.pop();
-    if (queueKind == 2 && h.points.used && h.points.at(0).trip == queueId &&
-        h.points.at(0).point.when == pointTime)
-      h.points.pop();
-    if (queueKind == 3 && h.trips.used && h.trips.at(0).id == queueId)
-      h.trips.pop();
+  // Do not call MQTT with the vehicle lock held. Callbacks take this lock.
+  static Sec sent = 0;
+  string topic, body;
+  {
+    Guard g(sys.guard);
+    auto &h = sys.history;
+    if (pending >= 0 && acked == pending) {
+      if (queueKind == 1 && h.events.used && h.events.at(0).id == queueId)
+        h.events.pop();
+      if (queueKind == 2 && h.points.used && h.points.at(0).trip == queueId &&
+          h.points.at(0).point.when == pointTime)
+        h.points.pop();
+      if (queueKind == 3 && h.trips.used && h.trips.at(0).id == queueId)
+        h.trips.pop();
+      pending = -1;
+      acked = -1;
+      sys.dirty = true;
+    }
+    if (pending >= 0 && seconds() - sent < 120)
+      return;
     pending = -1;
     acked = -1;
-    sys.dirty = true;
+    if (h.events.used) {
+      auto &e = h.events.at(0);
+      queueKind = 1;
+      queueId = e.id;
+      topic = "events";
+      body = e.json();
+    } else if (h.points.used) {
+      auto &p = h.points.at(0);
+      queueKind = 2;
+      queueId = p.trip;
+      pointTime = p.point.when;
+      topic = "location";
+      body = p.json();
+    } else if (h.trips.used) {
+      auto &t = h.trips.at(0);
+      queueKind = 3;
+      queueId = t.id;
+      topic = "trips";
+      body = t.json();
+    }
   }
-  if (pending >= 0)
-    return;
-  if (h.events.used) {
-    auto &e = h.events.at(0);
-    queueKind = 1;
-    queueId = e.id;
-    pending = publish("events", e.json());
-  } else if (h.points.used) {
-    auto &p = h.points.at(0);
-    queueKind = 2;
-    queueId = p.trip;
-    pointTime = p.point.when;
-    pending = publish("location", p.json());
-  } else if (h.trips.used) {
-    auto &t = h.trips.at(0);
-    queueKind = 3;
-    queueId = t.id;
-    pending = publish("trips", t.json());
+  if (!topic.empty()) {
+    sent = seconds();
+    pending = publish(topic, body);
   }
 }
 bool registration() {
@@ -329,7 +343,7 @@ void modem(void *) {
         continue;
       }
       if (!dialing)
-        nova_set_echo(dce, false);
+        at("ATE0");
       bool pin = false;
       if (nova_read_pin(dce, &pin) != ESP_OK || !pin) {
         registered = false;

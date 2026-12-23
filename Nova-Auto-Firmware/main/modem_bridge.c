@@ -6,9 +6,6 @@ esp_err_t nova_at(esp_modem_dce_t *d, const char *cmd, char *b, int ms) {
   return esp_modem_at(d, cmd, b, ms);
 }
 esp_err_t nova_sync(esp_modem_dce_t *d) { return esp_modem_sync(d); }
-esp_err_t nova_set_echo(esp_modem_dce_t *d, bool enabled) {
-  return esp_modem_set_echo(d, enabled);
-}
 esp_err_t nova_read_pin(esp_modem_dce_t *d, bool *p) {
   return esp_modem_read_pin(d, p);
 }

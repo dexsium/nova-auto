@@ -212,7 +212,9 @@ void sensors() {
       sys.v.put(cabinTemperature, t + sys.cfg.offset, Climate, 16);
       sys.v.put(cabinHumidity, h, Climate, 16);
       sys.v.put(pressure, p, Climate, 16);
-      sys.dirty = true;
+      if (!std::isfinite(sys.history.cabin) ||
+          fabs(sys.history.cabin - t - sys.cfg.offset) >= .5)
+        sys.dirty = true;
     }
   }
   if (voltage) {
@@ -241,7 +243,9 @@ void sensors() {
       Guard l(sys.guard);
       if (sys.battery.sample(sys.v, sys.cfg, counts * .000125 * scale, i != 0))
         sys.log("BATTERY", "low_voltage", "WARN");
-      sys.dirty = true;
+      if (!i && (!std::isfinite(sys.history.battery) ||
+                 fabs(sys.history.battery - sys.v.num(batteryVoltage)) >= .1))
+        sys.dirty = true;
     }
   }
 }

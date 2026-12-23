@@ -244,7 +244,7 @@ string health() {
   if (diag)
     nvs_get_u32(diag, "boots", &boots);
   Guard g(sys.guard);
-  char b[280];
+  char b[384];
   snprintf(b, sizeof b,
            "{\"schemaVersion\":1,\"boots\":%u,\"reset\":%d,\"heap\":%u,"
            "\"minHeap\":%u,\"stack\":%u,\"ota\":%d,\"eventsLost\":%u,"
@@ -348,7 +348,7 @@ extern "C" void app_main() {
   uartOk = uart_is_driver_installed(UART_NUM_0) ||
            uart_driver_install(UART_NUM_0, 2048, 0, 0, nullptr, 0) == ESP_OK;
   printf("Nova Auto %s %s %s. USB: pair\n", version, board, identity);
-  if (!simulated)
+  if (!simulated && ok)
     initHardware();
   if (ok) {
     startBle();

@@ -23,10 +23,12 @@ $probe | Write-Output
 if($LASTEXITCODE -ne 0 -or ($probe -join ' ') -notmatch ('Detected flash size:\s*'+$m.flashMB+'MB\b')){throw 'Тип ESP32 или объём Flash не совпадает. Запись запрещена.'}
 $temp=[IO.Path]::GetTempFileName()
 try {
- python -m esptool --chip esp32 --port $Port read_flash 0x0 0x30000 $temp
+ $bytes=[int]$m.flashMB * 1MB
+ if($m.flashMB -notin 4,8,16){throw 'Неподдерживаемый объём памяти'}
+ python -m esptool --chip esp32 --port $Port --baud 460800 read_flash 0x0 $bytes $temp
  if($LASTEXITCODE -ne 0){throw 'Невозможно проверить содержимое памяти'}
- $data=[IO.File]::ReadAllBytes($temp)
- if($data.Length -ne 0x30000 -or $null -ne ($data | Where-Object {$_ -ne 255} | Select-Object -First 1)){throw 'Обнаружены существующие данные, загрузчик или таблица разделов. Запись отменена.'}
+ python -c "import pathlib,sys; b=pathlib.Path(sys.argv[1]).read_bytes();sys.exit(0 if len(b)==int(sys.argv[2]) and b.count(255)==len(b) else 1)" $temp $bytes
+ if($LASTEXITCODE -ne 0){throw 'Обнаружены существующие данные, загрузчик или таблица разделов. Запись отменена.'}
 } finally {Remove-Item -LiteralPath $temp}
 if((Read-Host "Для первой записи на отдельную чистую плату введите NOVA $Port N$($m.flashMB)") -cne "NOVA $Port N$($m.flashMB)"){return}
 python -m esptool --chip esp32 --port $Port write_flash 0x0 merged-firmware.bin
