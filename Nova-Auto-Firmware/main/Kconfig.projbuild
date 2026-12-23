@@ -1,0 +1,43 @@
+menu "Nova Auto bench hardware"
+config NOVA_SDA
+    int "I2C SDA (-1 disabled)"
+    range -1 39
+    default -1
+config NOVA_SCL
+    int "I2C SCL (-1 disabled)"
+    range -1 39
+    default -1
+config NOVA_RX
+    int "UART1 RX (-1 disabled)"
+    range -1 39
+    default -1
+config NOVA_TX
+    int "UART1 TX (-1 disabled)"
+    range -1 39
+    default -1
+config NOVA_CAN_RX
+    int "TWAI RX (-1 disabled)"
+    range -1 39
+    default -1
+config NOVA_CAN_TX
+    int "TWAI TX (never connect to transceiver TXD) (-1 disabled)"
+    range -1 39
+    default -1
+config NOVA_WAKE
+    int "LIS3DH INT1 RTC pin (-1 disabled)"
+    range -1 39
+    default -1
+config NOVA_RESET
+    int "Isolated modem reset (active low) (-1 disabled)"
+    range -1 39
+    default -1
+config NOVA_BUS_KBIT
+    int "TWAI observed rate (0 disabled, 125/250/500)"
+    default 0
+config NOVA_SLEEP
+    bool "Allow deep sleep with independently confirmed parked state"
+    default n
+config NOVA_CMUX
+    bool "Enable SIM7600 CMUX concurrent GNSS after validation"
+    default n
+endmenu

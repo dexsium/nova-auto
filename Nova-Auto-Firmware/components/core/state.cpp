@@ -1,0 +1,148 @@
+#include "state.hpp"
+#include <ctime>
+namespace nova {
+string quote(const string &s) {
+  string o = "\"";
+  for (unsigned char c : s) {
+    if (c == '"' || c == '\\')
+      o += '\\';
+    if (c >= 32 && c <= 126)
+      o += char(c);
+    else
+      o += '?';
+  }
+  return o + '"';
+}
+string iso(Sec t) {
+  if (t <= 0)
+    return "";
+  time_t x = t;
+  tm b{};
+  char out[28]{};
+#ifdef _WIN32
+  gmtime_s(&b, &x);
+#else
+  gmtime_r(&x, &b);
+#endif
+  strftime(out, sizeof(out), "%Y-%m-%dT%H:%M:%SZ", &b);
+  return out;
+}
+string Reading::value() const {
+  if (kind == Text)
+    return quote(text);
+  if (kind == Boolean)
+    return n ? "true" : "false";
+  if (kind == Missing || !std::isfinite(n))
+    return "null";
+  char b[40];
+  snprintf(b, sizeof(b), "%.10g", n);
+  return b;
+}
+void VehicleState::put(Field k, double n, Source s, unsigned ttl) {
+  auto &r = fields[k];
+  r = {};
+  r.n = n;
+  r.at = now;
+  r.utc = clock;
+  r.source = s;
+  r.ttl = ttl;
+  r.kind = Number;
+  r.trusted = std::isfinite(n);
+}
+void VehicleState::flag(Field k, bool v, Source s, unsigned ttl) {
+  put(k, v ? 1 : 0, s, ttl);
+  fields[k].kind = Boolean;
+}
+void VehicleState::set(Field k, const string &v, Source s, unsigned ttl) {
+  if (v.empty() || v.size() >= sizeof(fields[k].text)) {
+    clear(k);
+    return;
+  }
+  put(k, 0, s, ttl);
+  auto &r = fields[k];
+  r.kind = Text;
+  memcpy(r.text, v.c_str(), v.size() + 1);
+}
+string VehicleState::compact() {
+  string o = "{\"v\":1,\"id\":" + fields[deviceId].value() +
+             ",\"seq\":" + std::to_string(++seq) +
+             ",\"firmware\":" + quote(simulation ? "SIM-0.1.0" : version) +
+             ",\"uptime\":" + std::to_string(now) +
+             ",\"simulation\":" + (simulation ? "true" : "false");
+  auto add = [&](Field f, const char *key) {
+    if (!has(f))
+      return;
+    auto kv = "," + quote(key) + ":" + fields[f].value();
+    if (o.size() + kv.size() < 512)
+      o += kv;
+  };
+  if (has(latitude) && has(longitude) && equals(gpsFix, true)) {
+    add(latitude, "lat");
+    add(longitude, "lon");
+  }
+  add(engineTemperature, "temp");
+  add(cabinTemperature, "inside");
+  add(outsideTemperature, "outside");
+  add(transmissionTemperature, "oil");
+  add(fuelLevelLiters, "fuel");
+  add(estimatedRange, "range");
+  add(batteryVoltage, "volts");
+  add(odometer, "odo");
+  add(speed, "speed");
+  add(rpm, "rpm");
+  add(heading, "heading");
+  add(satellites, "sat");
+  add(gpsAccuracy, "accuracy");
+  add(currentGear, "currentGear");
+  add(securityState, "security");
+  add(engineState, "engine");
+  add(engineStartType, "source");
+  add(gearPosition, "gear");
+  add(driverDoor, "driverDoor");
+  add(frontPassengerDoor, "frontPassengerDoor");
+  add(rearLeftDoor, "rearLeftDoor");
+  add(rearRightDoor, "rearRightDoor");
+  add(trunk, "trunk");
+  add(hood, "hood");
+  add(parkingBrake, "brake");
+  add(headlights, "lights");
+  return o + "}";
+}
+string VehicleState::details(Field k) const {
+  const auto &r = fields[k];
+  static constexpr const char *src[] = {
+      "system", "alarm",   "obd",    "modem",   "gnss",
+      "bme280", "battery", "lis3dh", "derived", "simulation"};
+  return "{\"source\":" + quote(src[r.source]) +
+         ",\"available\":" + (r.kind == Missing ? "false" : "true") +
+         ",\"trusted\":" + (r.trusted ? "true" : "false") +
+         ",\"fresh\":" + (r.fresh(now) ? "true" : "false") +
+         ",\"ttl\":" + std::to_string(r.ttl) +
+         ",\"received\":" + (r.utc ? quote(iso(r.utc)) : "null") + ",\"age\":" +
+         (r.kind == Missing ? "null" : std::to_string(now - r.at)) + "}";
+}
+string VehicleState::json(bool metadata) const {
+  string o = "{\"schemaVersion\":1,\"simulation\":";
+  o += simulation ? "true" : "false";
+  for (int i = 0; i < Count; i++)
+    o += "," + quote(names[i]) + ":" +
+         (has(Field(i)) ? fields[i].value() : "null");
+  if (metadata) {
+    o += ",\"metadata\":{";
+    for (int i = 0; i < Count; i++)
+      o += (i ? "," : "") + quote(names[i]) + ":" + details(Field(i));
+    o += "}";
+  }
+  return o + "}";
+}
+uint32_t crc(const void *p, size_t n) {
+  uint32_t c = ~0u;
+  const uint8_t *b = static_cast<const uint8_t *>(p);
+  while (n--) {
+    c ^= *b++;
+    for (int i = 0; i < 8; i++)
+      c = (c >> 1) ^ ((0u - (c & 1u)) & 0xedb88320u);
+  }
+  return ~c;
+}
+} // namespace nova

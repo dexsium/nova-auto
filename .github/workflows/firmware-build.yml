@@ -1,0 +1,46 @@
+name: Firmware ESP-IDF
+on:
+  push:
+    paths: ['Nova-Auto-Firmware/**', '.github/workflows/firmware-build.yml']
+  pull_request:
+    paths: ['Nova-Auto-Firmware/**', '.github/workflows/firmware-build.yml']
+  workflow_dispatch:
+    inputs:
+      profile:
+        type: choice
+        options: [DEVELOPMENT, SIMULATION, HARDWARE, PRODUCTION]
+        default: DEVELOPMENT
+permissions:
+  contents: read
+jobs:
+  firmware:
+    strategy:
+      fail-fast: false
+      matrix:
+        mb: [16,8,4]
+    runs-on: ubuntu-latest
+    container: espressif/idf:v5.5.6
+    timeout-minutes: 35
+    defaults:
+      run:
+        shell: bash
+        working-directory: Nova-Auto-Firmware
+    env:
+      PROFILE: ${{ inputs.profile || 'DEVELOPMENT' }}
+      MB: ${{ matrix.mb }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Configure and compile
+        run: |
+          source "$IDF_PATH/export.sh"
+          idf.py --version
+          idf.py -DNOVA_FLASH="$MB" -DNOVA_PROFILE="$PROFILE" build
+          idf.py -DNOVA_FLASH="$MB" -DNOVA_PROFILE="$PROFILE" size | tee size.txt
+          python tools/package.py "$MB" "$PROFILE"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Nova-Auto-Firmware-${{ matrix.mb }}MB
+          path: Nova-Auto-Firmware/kit/
+          if-no-files-found: error
