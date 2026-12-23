@@ -119,8 +119,8 @@ void spool() {
     Guard g(sys.guard);
     auto &h = sys.history;
     if (pending >= 0 && acked == pending) {
-      if (queueKind == 1 && h.events.used && h.events.at(0).id == queueId)
-        h.events.pop();
+      if (queueKind == 1)
+        h.lastSentEvent = queueId;
       if (queueKind == 2 && h.points.used && h.points.at(0).trip == queueId &&
           h.points.at(0).point.when == pointTime)
         h.points.pop();
@@ -134,8 +134,8 @@ void spool() {
       return;
     pending = -1;
     acked = -1;
-    if (h.events.used) {
-      auto &e = h.events.at(0);
+    if (const auto *row = h.unsentEvent()) {
+      const auto &e = *row;
       queueKind = 1;
       queueId = e.id;
       topic = "events";
@@ -398,9 +398,11 @@ void modem(void *) {
       Fix fix{};
       bool good = at("AT+CGPSINFO") && parseFix(buf, fix);
       Guard g(sys.guard);
-      if (!good || !sys.gps.apply(sys.v, sys.history, fix))
+      if (!good || !sys.gps.apply(sys.v, sys.history, fix)) {
         sys.v.flag(gpsFix, false, Gnss, 75);
-      else
+        if (sys.v[speed].source == Gnss)
+          sys.v.clear(speed);
+      } else
         sys.dirty = true;
     }
     if (!dialing && registered && *apn) {

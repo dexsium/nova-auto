@@ -79,6 +79,9 @@ enum Field {
   networkIp,
   motion,
   externalPower,
+  lastFixLatitude,
+  lastFixLongitude,
+  lastFixAge,
   Count
 };
 inline constexpr const char *names[] = {"deviceId",
@@ -147,7 +150,10 @@ inline constexpr const char *names[] = {"deviceId",
                                         "fuelRate",
                                         "networkIp",
                                         "motion",
-                                        "externalPower"};
+                                        "externalPower",
+                                        "lastFixLatitude",
+                                        "lastFixLongitude",
+                                        "lastFixAge"};
 enum Source {
   System,
   Alarm,

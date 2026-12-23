@@ -23,6 +23,7 @@ jobs:
           sudo apt-get install -y --no-install-recommends g++-mingw-w64-x86-64-posix
           mkdir kit
           cp -r tools schema Run_Simulator.bat README.md docs kit/
+          mkdir -p kit/tests && cp -r tests/hardware kit/tests/
           g++ -std=c++17 -Wall -Werror -O2 -Icomponents/core components/core/*.cpp tools/simulator/host.cpp -o kit/nova-simulator
           x86_64-w64-mingw32-g++-posix -std=c++17 -O2 -Icomponents/core components/core/*.cpp tools/simulator/host.cpp -static -s -o kit/nova-simulator.exe
           python -m pip install jsonschema==4.23.0 paho-mqtt==2.1.0
@@ -31,7 +32,7 @@ jobs:
           python tests/integration/mqtt_check.py "$PWD/kit/nova-simulator"
           cd kit
           printf '{"version":"0.1.0","commit":"%s","date":"%s","profile":"SIMULATION","platforms":["windows-x64","linux-x64"],"features":["loopback","mqtt-test","20 scenarios"]}\n' "$GITHUB_SHA" "$(date -u +%FT%TZ)" > manifest.json
-          sha256sum nova-simulator nova-simulator.exe manifest.json > SHA256SUMS.txt
+          find . -type f ! -name SHA256SUMS.txt -printf '%P\0' | sort -z | xargs -0 sha256sum > SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
         with:
           name: Nova-Auto-Simulator

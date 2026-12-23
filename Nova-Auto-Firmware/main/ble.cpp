@@ -61,6 +61,7 @@ int access(uint16_t conn, uint16_t, ble_gatt_access_ctxt *ctxt, void *arg) {
               ",\"tank\":" + std::to_string(sys.cfg.tank) +
               ",\"shock\":" + std::to_string(sys.cfg.shock) +
               ",\"threshold\":" + std::to_string(sys.cfg.threshold) +
+              ",\"runningMin\":" + std::to_string(sys.cfg.runningMin) +
               ",\"offset\":" + std::to_string(sys.cfg.offset) + "}";
       if (index == 3) {
         auto &r = sys.history.events;

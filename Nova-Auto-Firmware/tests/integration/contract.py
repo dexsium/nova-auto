@@ -45,7 +45,10 @@ try:
         assert packet['seq']>seq and packet['id']==state['deviceId']
         seq=packet['seq']
         if scenario==6:assert packet['driverDoor']
-        if scenario==12:assert 'lat' not in packet and 'lon' not in packet
+        if scenario==12:
+            assert 'lat' not in packet and 'lon' not in packet
+            assert state['lastFixAge']>=0 and state['lastFixLatitude'] is not None
+        if scenario==14:assert state['parkingBrake'] is False
         if scenario==18:assert 'inside' not in packet
     http('scenario',{'id':1})
     now=dt.datetime.now(dt.timezone.utc)

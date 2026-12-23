@@ -80,6 +80,17 @@ struct History {
   Sec lastUpdate = 0;
   float battery = 0, cabin = 0;
   uint32_t counter = 0;
+  uint32_t lastSentEvent = 0;
+  const Event *unsentEvent() const {
+    for (unsigned i = 0; i < events.used; ++i)
+      if (int32_t(events.at(i).id - lastSentEvent) > 0)
+        return &events.at(i);
+    return nullptr;
+  }
+  bool valid() const {
+    return events.used <= 24 && points.used <= 72 && trips.used <= 12 &&
+           events.first < 24 && points.first < 72 && trips.first < 12;
+  }
 };
 struct Fix {
   double lat, lon, kmh, alt, bearing, accuracy = NAN;

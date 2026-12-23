@@ -67,5 +67,8 @@
   "fuelRate": null,
   "networkIp": null,
   "motion": null,
-  "externalPower": null
+  "externalPower": null,
+  "lastFixLatitude": null,
+  "lastFixLongitude": null,
+  "lastFixAge": null
 }

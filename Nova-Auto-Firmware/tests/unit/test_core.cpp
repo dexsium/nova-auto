@@ -118,6 +118,8 @@ static void gpsAndTravel() {
   REQUIRE(!s.gps.apply(s.v, s.history, f));
   REQUIRE(s.history.last.lat == last.lat);
   s.tick(7, f.utc + 6);
+  REQUIRE(s.v.has(lastFixLatitude) && s.v.num(lastFixAge) == 6);
+  REQUIRE(!s.v.has(speed));
   f.lat = last.lat + .00035;
   REQUIRE(s.gps.apply(s.v, s.history, f));
   s.tick(8, f.utc + 7);
@@ -155,6 +157,30 @@ static void storage() {
   REQUIRE(restore.valid() && restore.body.counter == 83);
   restore.body.counter++;
   REQUIRE(!restore.valid());
+}
+static void historyAndScenarios() {
+  SystemManager s;
+  s.boot("", "", "sim", true);
+  s.tick(1, utc);
+  auto &h = s.history;
+  REQUIRE(h.valid() && h.unsentEvent());
+  h.lastSentEvent = h.unsentEvent()->id;
+  REQUIRE(!h.unsentEvent() && h.events.used == 1);
+  for (unsigned i = 0; i < 32; ++i)
+    s.log("SYSTEM", "test");
+  REQUIRE(h.unsentEvent() && h.unsentEvent()->id == 10 && h.events.used == 24);
+  s.scenario(5);
+  REQUIRE(s.v.is(engineStopAt, iso(utc + 5).c_str()));
+  s.tick(6, utc + 5);
+  REQUIRE(s.v.is(engineState, "off"));
+  s.scenario(14);
+  REQUIRE(s.v.equals(parkingBrake, false));
+  s.scenario(12);
+  s.tick(70, utc + 69);
+  REQUIRE(!s.v.has(latitude) && s.v.num(lastFixAge) == 64);
+  REQUIRE(s.v.compact().find("\"lat\":") == string::npos);
+  h.events.used = 25;
+  REQUIRE(!h.valid());
 }
 static void sensorsAndPower() {
   SystemManager s;
@@ -250,6 +276,7 @@ int main() {
   RUN_TEST(boundaries);
   RUN_TEST(gpsAndTravel);
   RUN_TEST(storage);
+  RUN_TEST(historyAndScenarios);
   RUN_TEST(sensorsAndPower);
   RUN_TEST(ota);
   RUN_TEST(network);

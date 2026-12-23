@@ -133,6 +133,8 @@ bool GnssService::apply(VehicleState &v, History &h, const Fix &f) {
        (v.now <= last || distance(prev, p) > .08 + .105 * (v.now - last))) ||
       (v.clock && f.utc && llabs(v.clock - f.utc) > 120)) {
     v.flag(gpsFix, false, Gnss, 90);
+    if (v[speed].source == Gnss)
+      v.clear(speed);
     return false;
   }
   prev = p;
@@ -153,8 +155,11 @@ bool GnssService::apply(VehicleState &v, History &h, const Fix &f) {
   return true;
 }
 bool TripRecorder::update(VehicleState &v, History &h) {
-  if (!v.clock || !v.has(speed))
+  if (!v.clock || !v.has(speed)) {
+    idle = -1;
+    last = v.now;
     return false;
+  }
   const auto s = v.num(speed);
   if (!active.id) {
     if (s < 5)
@@ -324,7 +329,7 @@ Delivery MockAlarmAdapter::request(VehicleState &v, const Command &c) {
     v.set(engineState, "running", Demo);
     v.set(engineStartType, "remote", Demo);
     v.set(engineStartedAt, iso(v.clock), Demo);
-    v.set(engineStopAt, iso(v.clock + c.minutes * 60), Demo);
+    v.set(engineStopAt, v.clock ? iso(v.clock + c.minutes * 60) : "", Demo);
     v.flag(headlights, true, Demo);
     v.put(rpm, 950, Demo);
     v.put(batteryVoltage, 14.2, Demo);
@@ -399,6 +404,19 @@ void SystemManager::tick(Sec now, Sec utc, bool linked) {
   v.set(lastUpdated, iso(utc));
   if (v.simulation)
     fake.tick(v);
+  // A last known point is never advertised as a live fix.
+  if (!v.equals(gpsFix, true) && history.last.when > 0) {
+    v.put(lastFixLatitude, history.last.lat, Gnss);
+    v.put(lastFixLongitude, history.last.lon, Gnss);
+    if (utc >= history.last.when)
+      v.put(lastFixAge, utc - history.last.when, Calculated);
+    else
+      v.clear(lastFixAge);
+  } else {
+    v.clear(lastFixLatitude);
+    v.clear(lastFixLongitude);
+    v.clear(lastFixAge);
+  }
   if (v.has(fuelLevelLiters))
     v.put(fuelPercentage,
           std::min(100., 100 * v.num(fuelLevelLiters) / cfg.tank), Calculated,
@@ -474,6 +492,7 @@ void MockTemperatureSensor::set(VehicleState &v, double t) {
 void MockMotionSensor::move(VehicleState &v) {
   v.flag(motion, true, Demo);
   v.put(speed, 45, Demo);
+  v.flag(parkingBrake, false, Demo);
   v.set(gearPosition, "D", Demo);
   v.set(engineStartType, "driver", Demo);
   v.set(engineState, "running", Demo);
@@ -504,6 +523,8 @@ void SystemManager::scenario(int n) {
   connected = n != 11;
   MockModem::set(v, connected);
   MockGnss::set(v, n != 12);
+  if (n != 12)
+    history.last = {v.num(latitude), v.num(longitude), v.clock};
   MockVehicleDiagnostics::base(v);
   MockTemperatureSensor::set(v, -8);
   MockBatteryMonitor::set(v, 12.7);
@@ -521,8 +542,11 @@ void SystemManager::scenario(int n) {
                      v.clock + 10, true});
     v.put(engineTemperature, 54, Demo);
     MockTemperatureSensor::set(v, 6);
-    if (n == 5)
+    if (n == 5) {
       fake.end = v.now + 5;
+      if (v.clock)
+        v.set(engineStopAt, iso(v.clock + 5), Demo);
+    }
     break;
   case 6:
     v.flag(driverDoor, true, Demo);

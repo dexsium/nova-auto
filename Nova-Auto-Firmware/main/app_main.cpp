@@ -4,6 +4,7 @@
 #include "esp_mac.h"
 #include "esp_pm.h"
 #include "esp_sleep.h"
+#include "esp_spiffs.h"
 #include "esp_system.h"
 #include "esp_task_wdt.h"
 #include "nvs_flash.h"
@@ -17,7 +18,13 @@ std::atomic<bool> linked{false}, ipReady{false};
 std::atomic<unsigned> pairUntil{0}, modemBeat{0};
 nvs_handle_t configStore = 0;
 char identity[32]{};
-static nvs_handle_t journal = 0, diag = 0;
+static nvs_handle_t diag = 0;
+static bool journal = false;
+static const char *historyFile(unsigned n) {
+  if (simulated)
+    return n % 2 ? "/data/simA" : "/data/simB";
+  return n % 2 ? "/data/realA" : "/data/realB";
+}
 static uint32_t generation = 0, settingsGeneration = 0;
 static std::mutex stores;
 static Record<History> snapshot;
@@ -114,17 +121,36 @@ static bool storage() {
     nvs_set_i32(diag, "reset", esp_reset_reason());
     nvs_commit(diag);
   }
-  if (nvs_flash_init_partition("history") != ESP_OK ||
-      nvs_open_from_partition("history", simulated ? "sim" : "real",
-                              NVS_READWRITE, &journal) != ESP_OK)
-    return false;
-  for (auto key : {"h1", "h2"}) {
-    if (readBlob(journal, key, &snapshot, sizeof snapshot) &&
-        snapshot.valid() && snapshot.generation > generation) {
+  esp_vfs_spiffs_conf_t fs{};
+  fs.base_path = "/data";
+  fs.partition_label = "history";
+  fs.max_files = 2;
+  fs.format_if_mount_failed = false;
+  journal = esp_vfs_spiffs_register(&fs) == ESP_OK;
+  if (!journal) {
+    sys.log("STORAGE", "history_unavailable", "ERROR");
+    return true; // Keep the BLE diagnostic interface available.
+  }
+  bool corrupt = false;
+  for (int i = 0; i < 2; ++i) {
+    auto f = fopen(historyFile(i), "rb");
+    if (!f)
+      continue;
+    bool valid = fread(&snapshot, sizeof snapshot, 1, f) == 1 &&
+                 fgetc(f) == EOF && !ferror(f) && snapshot.valid() &&
+                 snapshot.body.valid() &&
+                 snapshot.generation % 2 == unsigned(i);
+    fclose(f);
+    if (!valid)
+      corrupt = true;
+    else if (!generation || int32_t(snapshot.generation - generation) > 0) {
       generation = snapshot.generation;
       sys.history = snapshot.body;
     }
   }
+  if (corrupt)
+    sys.log("STORAGE", generation ? "history_recovered" : "history_corrupt",
+            "WARN", generation ? "restored" : "invalid", generation != 0);
   return true;
 }
 void saveSnapshot() {
@@ -140,12 +166,18 @@ void saveSnapshot() {
     h.battery = v.num(batteryVoltage);
     h.cabin = v.num(cabinTemperature);
     snapshot.body = h;
-    snapshot.generation = ++generation;
+    snapshot.generation = generation + 1;
     snapshot.seal();
     sys.dirty = false;
   }
-  if (!storeBlob(journal, generation % 2 ? "h1" : "h2", &snapshot,
-                 sizeof snapshot))
+  // Overwrite only the older copy. Advance generation only after close.
+  auto f = fopen(historyFile(snapshot.generation), "wb");
+  bool ok = f && fwrite(&snapshot, sizeof snapshot, 1, f) == 1;
+  if (f && fclose(f) != 0)
+    ok = false;
+  if (ok)
+    generation = snapshot.generation;
+  else
     event("STORAGE", "write_failed", "ERROR");
 }
 static bool simple(const char *s, const char *extra, size_t max) {
@@ -260,7 +292,8 @@ string health() {
   if (out.empty() || out.back() != '}')
     return "{}";
   out.pop_back();
-  return out + ",\"canFrames\":" + std::to_string(framesSeen.load()) + "}";
+  return out + ",\"canFrames\":" + std::to_string(framesSeen.load()) +
+         ",\"storageMounted\":" + (journal ? "true" : "false") + "}";
 }
 static bool uartOk = false;
 static void console() {
@@ -382,12 +415,12 @@ extern "C" void app_main() {
           stale = true;
         } else
           stale = false;
-        sleep = sys.mode == DEEP_SLEEP && !sys.critical && !linked &&
+        sleep = sys.mode == DEEP_SLEEP && !sys.critical && !linked && journal &&
                 !sys.updating && t >= 120;
       }
       if (!checked && t >= 15) {
         Guard g(sys.guard);
-        confirmBoot(ok && !sys.critical && sys.v.has(deviceId) &&
+        confirmBoot(ok && journal && !sys.critical && sys.v.has(deviceId) &&
                     sys.v.now >= 15);
         checked = true;
       }
@@ -403,7 +436,7 @@ extern "C" void app_main() {
       }
 #endif
     }
-    if (!simulated)
+    if (!simulated && ok)
       sensors();
     waitMs(50);
   }

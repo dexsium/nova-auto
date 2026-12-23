@@ -424,6 +424,24 @@
      "received"
     ]
    }
+  },
+  "lastFixLatitude": {
+   "type": [
+    "number",
+    "null"
+   ]
+  },
+  "lastFixLongitude": {
+   "type": [
+    "number",
+    "null"
+   ]
+  },
+  "lastFixAge": {
+   "type": [
+    "number",
+    "null"
+   ]
   }
  },
  "required": [
@@ -495,7 +513,10 @@
   "fuelRate",
   "networkIp",
   "motion",
-  "externalPower"
+  "externalPower",
+  "lastFixLatitude",
+  "lastFixLongitude",
+  "lastFixAge"
  ],
  "additionalProperties": false
 }
