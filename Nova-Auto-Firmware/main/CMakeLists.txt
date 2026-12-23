@@ -1,4 +1,4 @@
-idf_component_register(SRCS "app_main.cpp" "hardware.cpp" "ble.cpp" "network.cpp" "update.cpp" INCLUDE_DIRS ".")
+idf_component_register(SRCS "app_main.cpp" "hardware.cpp" "ble.cpp" "network.cpp" "modem_bridge.c" "update.cpp" INCLUDE_DIRS ".")
 target_compile_definitions(${COMPONENT_LIB} PRIVATE NOVA_FLASH=${NOVA_FLASH} NOVA_${NOVA_PROFILE}=1)
 
 

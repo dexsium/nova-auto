@@ -3,10 +3,10 @@
 #include "esp_crt_bundle.h"
 #include "esp_event.h"
 #include "esp_http_client.h"
-#include "esp_modem_api.h"
 #include "esp_netif.h"
 #include "esp_netif_ppp.h"
 #include "esp_sntp.h"
+#include "modem_bridge.h"
 #include "mqtt_client.h"
 #include "runtime.hpp"
 #include <ctime>
@@ -285,7 +285,7 @@ void modem(void *) {
   static char buf[1024];
   auto at = [&](const char *cmd) {
     buf[0] = 0;
-    return esp_modem_at(dce, cmd, buf, 3000) == ESP_OK;
+    return nova_at(dce, cmd, buf, 3000) == ESP_OK;
   };
   while (true) {
     waitMs(200);
@@ -311,7 +311,7 @@ void modem(void *) {
 #endif
     if (now >= nextStatus) {
       nextStatus = now + 45;
-      if (!dialing && esp_modem_sync(dce) != ESP_OK) {
+      if (!dialing && nova_sync(dce) != ESP_OK) {
         registered = false;
         retry.fail(now, esp_random());
         nextStatus = retry.until;
@@ -331,9 +331,9 @@ void modem(void *) {
         continue;
       }
       if (!dialing)
-        esp_modem_set_echo(dce, false);
+        nova_set_echo(dce, false);
       bool pin = false;
-      if (esp_modem_read_pin(dce, &pin) != ESP_OK || !pin) {
+      if (nova_read_pin(dce, &pin) != ESP_OK || !pin) {
         registered = false;
         event("MODEM", "sim_unavailable", "WARN");
         retry.fail(now, esp_random());
@@ -349,8 +349,8 @@ void modem(void *) {
       registered = reg == 1 || reg == 5;
       int rssi = 99, ber = 0, act = -1;
       char op[512]{};
-      esp_modem_get_signal_quality(dce, &rssi, &ber);
-      esp_modem_get_operator_name(dce, op, &act);
+      nova_get_signal_quality(dce, &rssi, &ber);
+      nova_get_operator_name(dce, op, &act);
       {
         Guard g(sys.guard);
         auto &v = sys.v;

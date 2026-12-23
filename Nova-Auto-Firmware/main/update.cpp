@@ -20,9 +20,14 @@ void confirmBoot(bool ok) {
       esp_ota_mark_app_invalid_rollback_and_reboot();
   }
 }
+
 #ifdef NOVA_SIGNED_UPDATES
 extern const uint8_t keyStart[] asm("_binary_update_public_pem_start");
 extern const uint8_t keyEnd[] asm("_binary_update_public_pem_end");
+#else
+static const uint8_t noKey[] = {0};
+static const uint8_t *keyStart = noKey, *keyEnd = noKey + 1;
+#endif
 static bool verify(const string &payload, const string &signature) {
   mbedtls_pk_context pk;
   mbedtls_pk_init(&pk);
@@ -41,7 +46,7 @@ static bool verify(const string &payload, const string &signature) {
   mbedtls_pk_free(&pk);
   return ok;
 }
-static bool install() {
+[[maybe_unused]] static bool install() {
   char host[104];
   if (!ipReady || !loadString("host", host, sizeof host))
     return false;
@@ -139,7 +144,6 @@ static bool install() {
   }
   return esp_https_ota_finish(h) == ESP_OK;
 }
-#endif
 void checkUpdate() {
   Guard g(sys.guard);
 #ifdef NOVA_SIGNED_UPDATES
