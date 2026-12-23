@@ -1,5 +1,6 @@
 #include "cJSON.h"
 #include "driver/gpio.h"
+#include "driver/uart.h"
 #include "esp_crt_bundle.h"
 #include "esp_event.h"
 #include "esp_http_client.h"
@@ -283,6 +284,7 @@ void modem(void *) {
   char apn[64]{};
   loadString("apn", apn, sizeof apn);
   esp_modem_dte_config_t uart = ESP_MODEM_DTE_DEFAULT_CONFIG();
+  uart.uart_config.port_num = UART_NUM_1;
   uart.uart_config.tx_io_num = io.tx;
   uart.uart_config.rx_io_num = io.rx;
   uart.uart_config.rts_io_num = -1;

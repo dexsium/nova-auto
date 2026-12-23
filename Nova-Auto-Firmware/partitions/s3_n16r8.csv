@@ -1,0 +1,8 @@
+# ESP32-S3 N16R8, bootloader at 0, table at 0x8000
+# Name, Type, SubType, Offset, Size, Flags
+nvs,data,nvs,0x9000,0x15000,
+otadata,data,ota,0x1e000,0x2000,
+ota_0,app,ota_0,0x20000,0x500000,
+ota_1,app,ota_1,0x520000,0x500000,
+history,data,spiffs,0xa20000,0x5c0000,
+diag,data,nvs,0xfe0000,0x20000,

@@ -1,6 +1,12 @@
 #include "cJSON.h"
 #include "driver/uart.h"
 #include "esp_flash.h"
+#include "esp_heap_caps.h"
+#include "sdkconfig.h"
+#if CONFIG_IDF_TARGET_ESP32S3
+#include "esp_psram.h"
+#include <new>
+#endif
 #include "esp_mac.h"
 #include "esp_pm.h"
 #include "esp_sleep.h"
@@ -27,7 +33,13 @@ static const char *historyFile(unsigned n) {
 }
 static uint32_t generation = 0, settingsGeneration = 0;
 static std::mutex stores;
-static Record<History> snapshot;
+static uint32_t flashBytes = 0, ramBytes = 0;
+#if CONFIG_IDF_TARGET_ESP32S3
+static Record<History> *checkpoint = nullptr;
+#else
+static Record<History> internalCopy;
+static Record<History> *checkpoint = &internalCopy;
+#endif
 static bool readBlob(nvs_handle_t db, const char *name, void *p, size_t n) {
   size_t len = n;
   return nvs_get_blob(db, name, p, &len) == ESP_OK && len == n;
@@ -105,6 +117,7 @@ static bool setBoard(const string &data) {
   return storeBlob(configStore, "pins", &r, sizeof r);
 }
 static bool storage() {
+  auto &snapshot = *checkpoint;
   if (nvs_flash_init() != ESP_OK ||
       nvs_open(simulated ? "sim" : "nova", NVS_READWRITE, &configStore) !=
           ESP_OK)
@@ -167,6 +180,7 @@ static bool storage() {
   return true;
 }
 void saveSnapshot() {
+  auto &snapshot = *checkpoint;
   if (!journal)
     return;
   {
@@ -300,21 +314,25 @@ string health() {
     nvs_get_u32(diag, "boots", &boots);
   Guard g(sys.guard);
   char b[384];
-  snprintf(b, sizeof b,
-           "{\"schemaVersion\":1,\"boots\":%u,\"reset\":%d,\"heap\":%u,"
-           "\"minHeap\":%u,\"stack\":%u,\"ota\":%d,\"eventsLost\":%u,"
-           "\"pointsLost\":%u,\"tripsLost\":%u,\"modemAge\":%u}",
-           unsigned(boots), int(esp_reset_reason()),
-           unsigned(esp_get_free_heap_size()),
-           unsigned(esp_get_minimum_free_heap_size()),
-           unsigned(uxTaskGetStackHighWaterMark(nullptr)), sys.update.percent,
-           sys.history.events.overflow, sys.history.points.overflow,
-           sys.history.trips.overflow,
-           modemBeat ? unsigned(seconds()) - modemBeat : 0);
+  snprintf(
+      b, sizeof b,
+      "{\"schemaVersion\":1,\"boots\":%u,\"reset\":%d,\"heap\":%u,"
+      "\"minHeap\":%u,\"stack\":%u,\"ota\":%d,\"eventsLost\":%u,"
+      "\"pointsLost\":%u,\"tripsLost\":%u,\"modemAge\":%u}",
+      unsigned(boots), int(esp_reset_reason()),
+      unsigned(heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT)),
+      unsigned(heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL |
+                                               MALLOC_CAP_8BIT)),
+      unsigned(uxTaskGetStackHighWaterMark(nullptr)), sys.update.percent,
+      sys.history.events.overflow, sys.history.points.overflow,
+      sys.history.trips.overflow,
+      modemBeat ? unsigned(seconds()) - modemBeat : 0);
   string out = b;
   if (out.empty() || out.back() != '}')
     return "{}";
   out.pop_back();
+  out += ",\"flash\":" + std::to_string(flashBytes) +
+         ",\"psram\":" + std::to_string(ramBytes);
   if (sys.v.equals(gpsFix, true) && std::isfinite(sys.gps.hdop))
     out += ",\"hdop\":" + std::to_string(sys.gps.hdop);
   out += ",\"mqtt\":" + string(sys.connected ? "true" : "false") +
@@ -382,12 +400,26 @@ extern "C" void app_main() {
   using namespace nova;
   setenv("TZ", "UTC0", 1);
   tzset();
-  uint32_t size = 0;
-  const bool flashOk = esp_flash_get_physical_size(nullptr, &size) == ESP_OK &&
-                       size == NOVA_FLASH * 1048576u;
-  if (!flashOk) {
+  bool memoryOk = esp_flash_get_physical_size(nullptr, &flashBytes) == ESP_OK &&
+                  flashBytes == NOVA_FLASH * 1048576u;
+#if CONFIG_IDF_TARGET_ESP32S3
+  if (esp_psram_is_initialized())
+    ramBytes = esp_psram_get_size();
+  memoryOk = memoryOk && s3::capacity(flashBytes, ramBytes);
+  if (memoryOk) {
+    void *buffer = heap_caps_malloc(sizeof(Record<History>),
+                                    MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (buffer)
+      checkpoint = new (buffer) Record<History>{};
+    memoryOk = checkpoint != nullptr;
+  }
+#endif
+  printf("Nova memory board=%s flash=%u psram=%u checkpoint=%u status=%s\n",
+         board, unsigned(flashBytes), unsigned(ramBytes),
+         unsigned(sizeof(Record<History>)), memoryOk ? "OK" : "FAIL");
+  if (!memoryOk) {
     confirmBoot(false);
-    puts("Flash mismatch");
+    puts("Memory check failed. Peripherals disabled.");
     return;
   }
   uint8_t mac[6]{};
@@ -438,7 +470,8 @@ extern "C" void app_main() {
         Guard g(sys.guard);
         auto utc = time(nullptr);
         sys.tick(t, utc > 1700000000 ? utc : 0, linked);
-        if (esp_get_free_heap_size() < 14000 ||
+        if (heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT) <
+                14000 ||
             uxTaskGetStackHighWaterMark(nullptr) < 768) {
           if (!sys.critical)
             sys.log("WATCHDOG", "low_memory", "ERROR");

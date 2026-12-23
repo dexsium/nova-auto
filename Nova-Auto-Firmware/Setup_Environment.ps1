@@ -1,4 +1,4 @@
-﻿param([switch]$HostOnly)
+﻿param([switch]$HostOnly,[ValidateSet("esp32","esp32s3")][string]$Chip="esp32s3")
 $ErrorActionPreference='Stop'
 function Require-NovaTool([string]$Tool) {
  if(!(Get-Command $Tool -ErrorAction SilentlyContinue)){throw "Не найден $Tool. Проверьте PATH и выбранную консоль."}
@@ -10,7 +10,7 @@ if($HostOnly){Require-NovaTool g++; return}
 if(!$env:IDF_PATH){throw 'Откройте ESP-IDF PowerShell 5.5.6 или выполните export.ps1 из установленного ESP-IDF.'}
 Require-NovaTool cmake
 Require-NovaTool ninja
-Require-NovaTool xtensa-esp32-elf-gcc
+if (!(Get-Command xtensa-esp-elf-gcc -ErrorAction SilentlyContinue)){Require-NovaTool "xtensa-$Chip-elf-gcc"}
 $version=python "$env:IDF_PATH\tools\idf.py" --version
 if($LASTEXITCODE -or $version -notmatch 'v5\.5\.6(\s|$)'){throw "Ожидается ESP-IDF v5.5.6. Обнаружено $version"}
 Write-Host $version

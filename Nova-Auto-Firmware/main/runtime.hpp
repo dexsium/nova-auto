@@ -6,6 +6,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "nvs.h"
+#include "s3_board.hpp"
 #include "sdkconfig.h"
 #include <atomic>
 namespace nova {
@@ -14,7 +15,14 @@ constexpr bool simulated = true;
 #else
 constexpr bool simulated = false;
 #endif
-#if NOVA_FLASH == 16
+#if CONFIG_IDF_TARGET_ESP32S3
+#if !CONFIG_SPIRAM_MODE_OCT || !CONFIG_SPIRAM_USE_CAPS_ALLOC ||                \
+    !CONFIG_SPIRAM_MEMTEST || !CONFIG_ESPTOOLPY_FLASHSIZE_16MB ||              \
+    NOVA_FLASH != 16
+#error "ESP32-S3 N16R8 requires 16MB flash and Octal PSRAM with boot test"
+#endif
+constexpr auto &board = s3::name;
+#elif NOVA_FLASH == 16
 constexpr char board[] = "ESP32-WROOM-32E-N16";
 #elif NOVA_FLASH == 8
 constexpr char board[] = "ESP32-WROOM-32E-N8";

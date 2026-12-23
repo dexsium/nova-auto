@@ -1,10 +1,12 @@
-﻿param([ValidateSet('4','8','16')][string]$Flash='16',[ValidateSet('DEVELOPMENT','HARDWARE','SIMULATION','PRODUCTION')][string]$Profile='DEVELOPMENT')
+﻿param([ValidateSet('S3_N16R8','CLASSIC')][string]$Board='S3_N16R8',[ValidateSet('4','8','16')][string]$Flash='16',[ValidateSet('DEVELOPMENT','HARDWARE','SIMULATION','PRODUCTION')][string]$Profile='DEVELOPMENT')
 $ErrorActionPreference='Stop'
 Set-Location -LiteralPath $PSScriptRoot
-& "$PSScriptRoot\Setup_Environment.ps1"
+if ($Board -eq 'S3_N16R8' -and $Flash -ne '16'){throw 'S3 N16R8 requires -Flash 16'}
+$chip=if ($Board -eq 'CLASSIC'){'esp32'}else{'esp32s3'}
+& "$PSScriptRoot\Setup_Environment.ps1" -Chip $chip
 if($Profile -eq 'PRODUCTION'){Write-Warning 'Профиль для проверки сборки. Серийная инсталляция не разрешена.'}
-$build="build-n$Flash-$Profile"
-python "$env:IDF_PATH\tools\idf.py" -B $build "-DNOVA_FLASH=$Flash" "-DNOVA_PROFILE=$Profile" build
+$build="build-$Board-n$Flash-$Profile"
+python "$env:IDF_PATH\tools\idf.py" -B $build "-DIDF_TARGET=$chip" "-DNOVA_BOARD=$Board" "-DNOVA_FLASH=$Flash" "-DNOVA_PROFILE=$Profile" build
 if ($LASTEXITCODE){throw 'Ошибка компиляции ESP-IDF. Проверьте журнал и свободное место.'}
 python "$env:IDF_PATH\tools\idf.py" -B $build size
 if ($LASTEXITCODE){throw 'Размеры приложения не проверены'}

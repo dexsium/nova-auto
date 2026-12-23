@@ -17,7 +17,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        mb: [16,8,4]
+        include:
+          - {board: S3_N16R8, target: esp32s3, mb: 16, kit: S3-N16R8}
+          - {board: CLASSIC, target: esp32, mb: 16, kit: 16MB}
+          - {board: CLASSIC, target: esp32, mb: 8, kit: 8MB}
+          - {board: CLASSIC, target: esp32, mb: 4, kit: 4MB}
     runs-on: ubuntu-latest
     container: espressif/idf:v5.5.6
     timeout-minutes: 35
@@ -27,6 +31,8 @@ jobs:
         working-directory: Nova-Auto-Firmware
     env:
       PROFILE: ${{ inputs.profile || 'DEVELOPMENT' }}
+      BOARD: ${{ matrix.board }}
+      IDF_TARGET: ${{ matrix.target }}
       MB: ${{ matrix.mb }}
     steps:
       - uses: actions/checkout@v4
@@ -36,11 +42,11 @@ jobs:
         run: |
           source "$IDF_PATH/export.sh"
           idf.py --version
-          idf.py -DNOVA_FLASH="$MB" -DNOVA_PROFILE="$PROFILE" build
-          idf.py -DNOVA_FLASH="$MB" -DNOVA_PROFILE="$PROFILE" size | tee size.txt
+          idf.py -DIDF_TARGET="$IDF_TARGET" -DNOVA_BOARD="$BOARD" -DNOVA_FLASH="$MB" -DNOVA_PROFILE="$PROFILE" build
+          idf.py -DIDF_TARGET="$IDF_TARGET" -DNOVA_BOARD="$BOARD" -DNOVA_FLASH="$MB" -DNOVA_PROFILE="$PROFILE" size | tee size.txt
           python tools/package.py "$MB" "$PROFILE"
       - uses: actions/upload-artifact@v4
         with:
-          name: Nova-Auto-Firmware-${{ matrix.mb }}MB
+          name: Nova-Auto-Firmware-${{ matrix.kit }}
           path: Nova-Auto-Firmware/kit/
           if-no-files-found: error

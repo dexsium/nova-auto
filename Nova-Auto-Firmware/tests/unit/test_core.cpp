@@ -1,4 +1,5 @@
 #include "engine.hpp"
+#include "s3_board.hpp"
 #include <iostream>
 #include <thread>
 #ifdef USE_UNITY
@@ -288,10 +289,24 @@ static void endurance() {
   REQUIRE(s.history.events.used <= 24);
   REQUIRE(s.history.events.overflow > 0);
 }
+static void s3Profile() {
+  for (int pin :
+       {-2, 0,  3,  15, 16, 19, 20, 22, 25, 26, 27, 28, 29, 30, 31, 32,
+        33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 48, 49})
+    REQUIRE(!s3::external(pin));
+  for (int pin : {-1, 4, 8, 9, 10, 11, 17, 18})
+    REQUIRE(s3::external(pin));
+  REQUIRE(!s3::wakeup(47));
+  REQUIRE(s3::capacity(16777216, 8388608));
+  REQUIRE(!s3::capacity(16777216, 0));
+  REQUIRE(!s3::capacity(16777216, 4194304));
+  REQUIRE(!s3::capacity(8388608, 8388608));
+}
 int main() {
 #ifdef USE_UNITY
   UNITY_BEGIN();
 #endif
+  RUN_TEST(s3Profile);
   RUN_TEST(absentPeripherals);
   RUN_TEST(commands);
   RUN_TEST(boundaries);

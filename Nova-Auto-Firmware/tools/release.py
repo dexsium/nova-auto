@@ -24,7 +24,7 @@ m=json.loads((kit/'manifest.json').read_bytes())
 data=(kit/'nova-auto.bin').read_bytes()
 v=m['version']
 board=m['controller']
-assert re.fullmatch(r'ESP32-WROOM-32E-N(16|8|4)',board)
+assert re.fullmatch(r'ESP32-S3-DevKitC-1-N16R8|ESP32-WROOM-32E-N(16|8|4)',board)
 assert m['profile']=='DEVELOPMENT' and m['physicalCommands'] is False
 assert re.fullmatch(r'\d+\.\d+\.\d+',v) and m['commit']==sys.argv[3]
 assert data[0]==0xe9 and len(data)==m['size'] and hashlib.sha256(data).hexdigest()==m['sha256']

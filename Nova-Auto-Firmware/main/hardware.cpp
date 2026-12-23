@@ -124,10 +124,14 @@ void detect() {
     voltage = adc.detect(bus, 0x48, 0, 0);
 }
 bool validPin(int p) {
+#if CONFIG_IDF_TARGET_ESP32S3
+  return s3::external(p);
+#else
   return p == -1 ||
          (p >= 0 && p < 40 && p != 37 && p != 38 && GPIO_IS_VALID_GPIO(p) &&
           p != 0 && p != 1 && p != 2 && p != 3 && p != 5 && p != 12 &&
           p != 15 && (p < 6 || p > 11));
+#endif
 }
 } // namespace
 bool pinsSafe(const BoardProfile &io) {
@@ -138,8 +142,12 @@ bool pinsSafe(const BoardProfile &io) {
         (p >= 0 && std::count(std::begin(pins), std::end(pins), p) > 1))
       return false;
   for (auto p : {io.sda, io.scl, io.tx, io.can_tx, CONFIG_NOVA_RESET})
-    if (p > 33)
+    if (p >= 0 && !GPIO_IS_VALID_OUTPUT_GPIO(p))
       return false;
+#if CONFIG_IDF_TARGET_ESP32S3
+  if (!s3::wakeup(io.wake))
+    return false;
+#endif
   return (io.sda < 0) == (io.scl < 0) && (io.tx < 0) == (io.rx < 0) &&
          (io.can_rx < 0) == (io.can_tx < 0) &&
          (io.bus_kbit == 0 || io.bus_kbit == 125 || io.bus_kbit == 250 ||
