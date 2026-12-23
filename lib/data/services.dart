@@ -62,9 +62,9 @@ class NotificationService {
         false;
   }
 
-  Future<void> send(int id, String body) => plugin.show(
+  Future<void> send(int id, String body, {required bool demo}) => plugin.show(
     id,
-    'Nova Auto · Демо',
+    demo ? 'Nova Auto · Демо' : 'Nova Auto',
     body,
     const NotificationDetails(
       android: AndroidNotificationDetails(
@@ -94,16 +94,6 @@ class CloudVehicleTransport implements VehicleTransport {
   @override
   Future<void> execute(Command command) async =>
       throw UnsupportedError('Физические команды отключены');
-}
-
-class BleVehicleTransport implements VehicleTransport {
-  final Future<Json> Function() readPaired;
-  BleVehicleTransport(this.readPaired);
-  @override
-  Future<VehicleState> read() async => VehicleState(await readPaired());
-  @override
-  Future<void> execute(Command command) async =>
-      throw UnsupportedError('Не настроена привязка ESP32');
 }
 
 class ConnectionManager {

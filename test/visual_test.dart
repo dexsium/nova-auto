@@ -55,6 +55,14 @@ void main() {
       }
     });
     await tester.pumpAndSettle();
+    await c.switchMode(false);
+    await tester.pumpAndSettle();
+    await expectLater(
+      find.byType(Garage),
+      matchesGoldenFile('goldens/connect.png'),
+    );
+    await c.switchMode(true);
+    c.timer?.cancel();
     for (final i in [0, 1, 3]) {
       c.scenario(i);
       if (i != 0) {

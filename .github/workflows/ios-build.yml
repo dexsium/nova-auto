@@ -2,7 +2,7 @@ name: iOS
 on:
   workflow_dispatch:
   push:
-    paths-ignore: ['**.md', 'test/goldens/**']
+    paths-ignore: ['**.md', 'test/goldens/**', 'firmware/**', '.github/workflows/esp32-probe.yml']
 permissions:
   contents: read
 jobs:

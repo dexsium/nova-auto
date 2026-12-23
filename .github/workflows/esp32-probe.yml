@@ -1,0 +1,73 @@
+name: ESP32 BLE probe
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'firmware/nova_ble_probe/**'
+      - '.github/workflows/esp32-probe.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: firmware/nova_ble_probe
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Build for ESP32-WROOM-32E-N16
+        run: |
+          python -m pip install platformio==6.1.18 pyelftools==0.32
+          pio run -e esp32_wroom_32e_n16
+      - name: Assemble USB flash image at offset 0
+        run: |
+          packages="$HOME/.platformio/packages"
+          build=.pio/build/esp32_wroom_32e_n16
+          python "$packages/tool-esptoolpy/esptool.py" --chip esp32 merge_bin \
+            --flash_mode dio --flash_freq 40m --flash_size 16MB \
+            -o NovaAuto-BLE-Probe-N16.bin \
+            0x1000 "$build/bootloader.bin" \
+            0x8000 "$build/partitions.bin" \
+            0xe000 "$packages/framework-arduinoespressif32/tools/partitions/boot_app0.bin" \
+            0x10000 "$build/firmware.bin"
+      - name: Verify the N16 image headers and flash layout
+        run: |
+          python - <<'PY'
+          import struct
+          from pathlib import Path
+
+          image = Path("NovaAuto-BLE-Probe-N16.bin").read_bytes()
+          for start in (0x1000, 0x10000):
+              # ESP32 bootloader and application, DIO, 16 MB, 40 MHz.
+              assert image[start] == 0xE9 and image[start+2:start+4] == b"\x02\x40"
+          parts = {}
+          end = 0x9000
+          for start in range(0x8000, 0x8C00, 32):
+              magic, _, _, offset, size, name = struct.unpack_from("<HBBII16s", image, start)
+              if magic != 0x50AA:
+                  break
+              assert offset >= end
+              end = offset + size
+              parts[name.rstrip(b"\0")] = (offset, size)
+          assert parts[b"otadata"] == (0xE000, 0x2000)
+          assert parts[b"app0"] == (0x10000, 0x640000)
+          assert len(image) <= sum(parts[b"app0"])
+          assert end == 16 * 1024 * 1024
+          PY
+          sha256sum NovaAuto-BLE-Probe-N16.bin > SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: NovaAuto-BLE-Probe-N16
+          if-no-files-found: error
+          path: |
+            firmware/nova_ble_probe/NovaAuto-BLE-Probe-N16.bin
+            firmware/nova_ble_probe/SHA256SUMS.txt
+            firmware/nova_ble_probe/README.md

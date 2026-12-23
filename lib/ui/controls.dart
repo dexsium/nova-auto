@@ -7,14 +7,13 @@ class HoldButton extends StatefulWidget {
   final Color? color;
   final String name;
   final VoidCallback? action;
-  final bool large, hold, busy;
+  final bool large, busy;
   const HoldButton(
     this.icon,
     this.name,
     this.action, {
     this.color,
     this.large = false,
-    this.hold = true,
     this.busy = false,
     super.key,
   });
@@ -24,7 +23,10 @@ class HoldButton extends StatefulWidget {
 
 class _HoldButtonState extends State<HoldButton>
     with SingleTickerProviderStateMixin, WidgetsBindingObserver {
+  static const holdDuration = Duration(seconds: 2);
   Timer? holdTimer;
+  bool get enabled => widget.action != null && !widget.busy;
+
   @override
   void initState() {
     super.initState();
@@ -38,7 +40,7 @@ class _HoldButtonState extends State<HoldButton>
 
   late final progress = AnimationController(
     vsync: this,
-    duration: const Duration(seconds: 2),
+    duration: holdDuration,
     animationBehavior: AnimationBehavior.preserve,
   );
   int? pointer;
@@ -51,7 +53,7 @@ class _HoldButtonState extends State<HoldButton>
   @override
   void didUpdateWidget(HoldButton old) {
     super.didUpdateWidget(old);
-    if (widget.action == null || old.name != widget.name) cancel();
+    if (!enabled || old.name != widget.name) cancel();
   }
 
   @override
@@ -69,93 +71,91 @@ class _HoldButtonState extends State<HoldButton>
     return Semantics(
       label: widget.name,
       button: true,
-      enabled: widget.action != null,
-      child: GestureDetector(
-        onTap: widget.hold ? null : widget.action,
-        child: Listener(
-          onPointerDown: (e) {
-            if (pointer != null || widget.action == null || !widget.hold) {
-              return;
+      enabled: enabled,
+      hint: enabled ? 'Удерживайте 2 секунды' : null,
+      child: Listener(
+        onPointerDown: (e) {
+          if (pointer != null || !enabled) {
+            return;
+          }
+          pointer = e.pointer;
+          HapticFeedback.selectionClick();
+          progress.forward(from: 0);
+          holdTimer = Timer(holdDuration, () {
+            if (mounted && enabled && pointer == e.pointer) {
+              HapticFeedback.mediumImpact();
+              widget.action?.call();
             }
-            pointer = e.pointer;
-            HapticFeedback.selectionClick();
-            progress.forward(from: 0);
-            holdTimer = Timer(const Duration(seconds: 2), () {
-              if (pointer == e.pointer && mounted) {
-                HapticFeedback.mediumImpact();
-                widget.action?.call();
-              }
-            });
-          },
-          onPointerUp: (e) {
-            if (e.pointer == pointer) cancel();
-          },
-          onPointerCancel: (e) {
-            if (e.pointer == pointer) cancel();
-          },
-          onPointerMove: (e) {
-            if (e.pointer == pointer &&
-                (e.localPosition - Offset(size / 2, size / 2)).distance >
-                    size * .6) {
-              cancel();
-            }
-          },
-          child: AnimatedBuilder(
-            animation: progress,
-            builder: (_, child) => Transform.scale(
-              scale: 1 - .055 * progress.value,
-              child: Stack(
-                children: [
-                  child!,
-                  if (progress.value > 0 || widget.busy)
-                    Positioned.fill(
-                      child: CircularProgressIndicator(
-                        value: widget.busy ? null : progress.value,
-                        color: Colors.white,
-                        strokeWidth: 3,
-                      ),
+          });
+        },
+        onPointerUp: (e) {
+          if (e.pointer == pointer) cancel();
+        },
+        onPointerCancel: (e) {
+          if (e.pointer == pointer) cancel();
+        },
+        onPointerMove: (e) {
+          if (e.pointer == pointer &&
+              (e.localPosition - Offset(size / 2, size / 2)).distance >
+                  size / 2) {
+            cancel();
+          }
+        },
+        child: AnimatedBuilder(
+          animation: progress,
+          builder: (_, child) => Transform.scale(
+            scale: 1 - .055 * progress.value,
+            child: Stack(
+              children: [
+                child!,
+                if (progress.value > 0 || widget.busy)
+                  Positioned.fill(
+                    child: CircularProgressIndicator(
+                      value: widget.busy ? null : progress.value,
+                      color: Colors.white,
+                      strokeWidth: 3,
                     ),
+                  ),
+              ],
+            ),
+          ),
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 400),
+            width: size,
+            height: size,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              gradient: LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: [
+                  Color.alphaBlend(
+                    color.withValues(alpha: .15),
+                    const Color(0xff111c25),
+                  ),
+                  widget.color == red
+                      ? const Color(0xff260e16)
+                      : const Color(0xff101820),
+                  const Color(0xff070b10),
                 ],
               ),
+              border: Border.all(
+                color: widget.color ?? Colors.white24,
+                width: widget.large ? 2.5 : 1.4,
+              ),
+              boxShadow: widget.color == null
+                  ? []
+                  : [
+                      BoxShadow(
+                        color: color.withValues(alpha: .32),
+                        blurRadius: 19,
+                      ),
+                    ],
             ),
-            child: AnimatedContainer(
-              duration: const Duration(milliseconds: 400),
-              width: size,
-              height: size,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                gradient: LinearGradient(
-                  begin: Alignment.topLeft,
-                  end: Alignment.bottomRight,
-                  colors: [
-                    Color.alphaBlend(
-                      color.withValues(alpha: .15),
-                      const Color(0xff111c25),
-                    ),
-                    widget.color == red
-                        ? const Color(0xff260e16)
-                        : const Color(0xff101820),
-                    const Color(0xff070b10),
-                  ],
-                ),
-                border: Border.all(
-                  color: widget.color ?? Colors.white24,
-                  width: widget.large ? 2.5 : 1.4,
-                ),
-                boxShadow: widget.color == null
-                    ? []
-                    : [
-                        BoxShadow(
-                          color: color.withValues(alpha: .32),
-                          blurRadius: 19,
-                        ),
-                      ],
-              ),
-              child: Icon(
-                widget.icon,
-                color: color,
-                size: widget.large ? 44 : 31,
-              ),
+            child: Icon(
+              widget.icon,
+              color: color,
+              size: widget.large ? 44 : 31,
             ),
           ),
         ),

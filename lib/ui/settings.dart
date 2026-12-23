@@ -92,6 +92,12 @@ class Settings extends ConsumerWidget {
           ),
       ],
     );
+    if (simulator && !c.isDemo) {
+      return Scaffold(
+        appBar: AppBar(title: const Text('Симулятор автомобиля')),
+        body: const Center(child: Text('Включите деморежим в настройках')),
+      );
+    }
     if (simulator) {
       return Scaffold(
         appBar: AppBar(title: const Text('Симулятор автомобиля')),
@@ -170,16 +176,42 @@ class Settings extends ConsumerWidget {
       padding: const EdgeInsets.symmetric(horizontal: 12),
       children: [
         ListTile(
-          leading: const Icon(Icons.tune, color: cyan),
-          title: const Text('Симулятор автомобиля'),
-          subtitle: const Text('Демо • оборудование отключено'),
+          leading: const Icon(Icons.bluetooth, color: cyan),
+          title: const Text('Подключение'),
+          subtitle: Text(
+            c.isDemo
+                ? 'Перейти к модулю ESP32'
+                : c.v.online
+                ? 'Bluetooth • ${c.moduleId}'
+                : c.moduleId == null
+                ? 'Найти модуль ESP32'
+                : '${c.moduleId} • нет связи',
+          ),
           trailing: const Icon(Icons.chevron_right),
-          onTap: () async {
-            if (await context.push<bool>('/sim') == true && context.mounted) {
-              ref.read(tabIndexProvider.notifier).state = 0;
-            }
-          },
+          onTap: () => context.push('/connect'),
         ),
+        SwitchListTile(
+          title: const Text('Демонстрационный режим'),
+          subtitle: Text(
+            c.isDemo
+                ? 'Автомобиль моделируется на телефоне'
+                : 'При включении связь с модулем завершится',
+          ),
+          value: c.isDemo,
+          onChanged: c.pending != null || c.session.busy ? null : c.switchMode,
+        ),
+        if (c.isDemo)
+          ListTile(
+            leading: const Icon(Icons.tune, color: cyan),
+            title: const Text('Симулятор автомобиля'),
+            subtitle: const Text('Демо • оборудование отключено'),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () async {
+              if (await context.push<bool>('/sim') == true && context.mounted) {
+                ref.read(tabIndexProvider.notifier).state = 0;
+              }
+            },
+          ),
         group('Мой автомобиль', CupertinoIcons.car_detailed, [
           Image.asset('${assets}base.webp', height: 130),
           for (final k in profile.keys)
@@ -191,54 +223,70 @@ class Settings extends ConsumerWidget {
                 if (t != null && t.isNotEmpty) c.set(k, t);
               },
             ),
-          number('tank', 'Объём бака, л', d['fuel'] > 0 ? d['fuel'] : 1, 150),
+          number(
+            'tank',
+            'Объём бака, л',
+            (d['fuel'] ?? 0) > 0 ? d['fuel'] : 1,
+            150,
+          ),
         ]),
-        group('Автозапуск', CupertinoIcons.power, [
-          number('minutes', 'Прогрев, мин', 1, 60),
-          if (c.v.running && c.v.start == Start.remote)
+        if (!c.isDemo)
+          const ListTile(
+            leading: Icon(CupertinoIcons.power, color: muted),
+            title: Text('Автозапуск'),
+            subtitle: Text('Недоступен с прошивкой для чтения данных.'),
+          ),
+        if (c.isDemo)
+          group('Автозапуск', CupertinoIcons.power, [
+            number('minutes', 'Прогрев, мин', 1, 60),
+            if (c.v.running && c.v.start == Start.remote)
+              ListTile(
+                title: const Text('Продлить на 5 минут'),
+                onTap: () async {
+                  final e = await c.send(Op.extend);
+                  if (context.mounted) message(context, e ?? 'Прогрев продлён');
+                },
+              ),
+            const ListTile(
+              subtitle: Text(
+                'Расписание и температурный запуск сохраняются как параметры. Автоматические команды отключены.',
+              ),
+            ),
+            toggle('schedule', 'Расписание'),
             ListTile(
-              title: const Text('Продлить на 5 минут'),
+              title: Text(d['time'] ?? 'Выбрать время'),
               onTap: () async {
-                final e = await c.send(Op.extend);
-                if (context.mounted) message(context, e ?? 'Прогрев продлён');
+                final time = await showTimePicker(
+                  context: context,
+                  initialTime: TimeOfDay.now(),
+                );
+                if (time != null && context.mounted) {
+                  c.set('time', time.format(context));
+                }
               },
             ),
-          const ListTile(
-            subtitle: Text(
-              'Расписание и температурный запуск сохраняются как параметры. Автоматические команды отключены.',
+            Wrap(
+              children: [
+                for (final day in ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'])
+                  FilterChip(
+                    label: Text(day),
+                    selected: d[day] ?? false,
+                    onSelected: (v) => c.set(day, v),
+                  ),
+              ],
             ),
-          ),
-          toggle('schedule', 'Расписание'),
-          ListTile(
-            title: Text(d['time'] ?? 'Выбрать время'),
-            onTap: () async {
-              final time = await showTimePicker(
-                context: context,
-                initialTime: TimeOfDay.now(),
-              );
-              if (time != null && context.mounted) {
-                c.set('time', time.format(context));
-              }
-            },
-          ),
-          Wrap(
-            children: [
-              for (final day in ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'])
-                FilterChip(
-                  label: Text(day),
-                  selected: d[day] ?? false,
-                  onSelected: (v) => c.set(day, v),
-                ),
-            ],
-          ),
-          number('threshold', 'Порог, °C', -45, 0),
-          number('interval', 'Интервал, ч', 1, 24),
-          number('limit', 'Лимит запусков', 1, 10),
-        ]),
+            number('threshold', 'Порог, °C', -45, 0),
+            number('interval', 'Интервал, ч', 1, 24),
+            number('limit', 'Лимит запусков', 1, 10),
+          ]),
         group('Уведомления', CupertinoIcons.bell, [
           SwitchListTile(
             title: const Text('Системные уведомления'),
-            subtitle: const Text('Локальные события симулятора'),
+            subtitle: Text(
+              c.isDemo
+                  ? 'Локальные события симулятора'
+                  : 'Локальные события при связи с модулем',
+            ),
             value: d['notify'] ?? false,
             onChanged: (v) async {
               final ok = v && await c.notifications!.request();
@@ -257,28 +305,19 @@ class Settings extends ConsumerWidget {
           ),
           for (final s in events) toggle(s, s, fallback: true),
         ]),
-        group('Подключение', Icons.cell_tower, [
-          ListTile(
-            title: Text(
-              c.v.online ? '${d['network']} • ${d['signal']}/4' : 'Нет связи',
-            ),
-            subtitle: Text(
-              'GPS • ${d['sat']} спутников\n${stamp(d['updated'])} • ${d['firmware']}\nBluetooth и прошивка требуют модуля ESP32',
-            ),
-          ),
-        ]),
         group('Безопасность', CupertinoIcons.lock, [
-          SwitchListTile(
-            title: const Text('Биометрия для команд'),
-            value: d['bio'] ?? false,
-            onChanged: (_) async {
-              if (await biometric()) {
-                c.set('bio', d['bio'] != true);
-              } else if (context.mounted) {
-                message(context, 'Биометрия не подтверждена');
-              }
-            },
-          ),
+          if (c.isDemo)
+            SwitchListTile(
+              title: const Text('Биометрия для команд'),
+              value: d['bio'] ?? false,
+              onChanged: (_) async {
+                if (await biometric()) {
+                  c.set('bio', d['bio'] != true);
+                } else if (context.mounted) {
+                  message(context, 'Биометрия не подтверждена');
+                }
+              },
+            ),
           ListTile(
             title: Text(d['pin'] == true ? 'Отключить PIN' : 'Установить PIN'),
             subtitle: const Text('Блокировка при запуске и сворачивании'),

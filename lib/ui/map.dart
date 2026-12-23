@@ -1,22 +1,99 @@
+import 'dart:async';
 import 'common.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:url_launcher/url_launcher.dart';
 
-class CarMap extends ConsumerStatefulWidget {
+class CarMap extends ConsumerWidget {
   final List<LatLng>? route;
   const CarMap({this.route, super.key});
   @override
-  ConsumerState<CarMap> createState() => _CarMapState();
+  Widget build(BuildContext context, WidgetRef ref) {
+    final c = ref.watch(provider);
+    final lat = c.v.latitude, lon = c.v.longitude;
+    if (lat == null ||
+        lon == null ||
+        !lat.isFinite ||
+        !lon.isFinite ||
+        lat.abs() > 90 ||
+        lon.abs() > 180) {
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: panel(
+            ListTile(
+              leading: const Icon(Icons.location_off_outlined, color: muted),
+              title: const Text('Координаты пока неизвестны'),
+              subtitle: Text(
+                c.v.online
+                    ? 'Модуль ещё не передал данные GPS.'
+                    : 'Подключите автомобильный модуль в настройках.',
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+    return _PositionMap(
+      key: ValueKey((c.isDemo, c.d['id'])),
+      position: LatLng(lat.toDouble(), lon.toDouble()),
+      updated: c.v.reading<num>('lat').updated,
+      route: c.isDemo ? route : null,
+    );
+  }
 }
 
-class _CarMapState extends ConsumerState<CarMap> {
+class _PositionMap extends ConsumerStatefulWidget {
+  final List<LatLng>? route;
+  final LatLng position;
+  final DateTime? updated;
+  const _PositionMap({
+    super.key,
+    required this.position,
+    required this.updated,
+    this.route,
+  });
+  @override
+  ConsumerState<_PositionMap> createState() => _PositionMapState();
+}
+
+class _PositionMapState extends ConsumerState<_PositionMap> {
   final controller = MapController();
   LatLng? phone;
   bool night = true;
+  Timer? staleTimer;
+
+  void _scheduleExpiry() {
+    staleTimer?.cancel();
+    final updated = widget.updated;
+    if (updated == null || widget.route != null) return;
+    final remaining = updated
+        .add(const Duration(minutes: 1))
+        .difference(DateTime.now());
+    if (!remaining.isNegative) {
+      staleTimer = Timer(
+        remaining + const Duration(milliseconds: 1),
+        () => setState(() {}),
+      );
+    }
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _scheduleExpiry();
+  }
+
+  @override
+  void didUpdateWidget(_PositionMap oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.updated != widget.updated) _scheduleExpiry();
+  }
+
   @override
   void dispose() {
+    staleTimer?.cancel();
     controller.dispose();
     super.dispose();
   }
@@ -46,10 +123,15 @@ class _CarMapState extends ConsumerState<CarMap> {
 
   @override
   Widget build(BuildContext context) {
-    final c = ref.watch(provider), p = c.point, d = c.d, r = widget.route;
+    final c = ref.watch(provider),
+        p = widget.position,
+        d = c.d,
+        r = widget.route;
+    final updated = widget.updated;
+    final age = updated == null ? null : DateTime.now().difference(updated);
     final stale =
-        !c.v.online ||
-        DateTime.now().difference(DateTime.parse(d['updated'])).inMinutes >= 1;
+        !c.v.online || age == null || age.isNegative || age.inMinutes >= 1;
+    final heading = c.v.heading;
     return Stack(
       children: [
         FlutterMap(
@@ -142,11 +224,13 @@ class _CarMapState extends ConsumerState<CarMap> {
                   width: 42,
                   height: 42,
                   child: CircleAvatar(
-                    backgroundColor: cyan,
-                    child: Transform.rotate(
-                      angle: d['heading'] * .0174533,
-                      child: const Icon(Icons.navigation, color: bg),
-                    ),
+                    backgroundColor: stale ? muted : cyan,
+                    child: heading == null
+                        ? const Icon(Icons.directions_car, color: bg)
+                        : Transform.rotate(
+                            angle: heading * .0174533,
+                            child: const Icon(Icons.navigation, color: bg),
+                          ),
                   ),
                 ),
                 if (phone != null)
@@ -202,10 +286,12 @@ class _CarMapState extends ConsumerState<CarMap> {
               ExpansionTile(
                 tilePadding: EdgeInsets.zero,
                 title: Text(
-                  '${stale ? 'Последняя позиция' : d['Название']} • ${d['speed']} км/ч',
+                  stale
+                      ? 'Последняя позиция'
+                      : '${c.v.vehicleName ?? 'Автомобиль'} • ${c.v.speed ?? '—'} км/ч',
                 ),
                 subtitle: Text(
-                  '${p.latitude.toStringAsFixed(5)}, ${p.longitude.toStringAsFixed(5)}\n${stamp(d['updated'])}${phone == null ? '' : ' • ${const Distance()(phone!, p).round()} м'}',
+                  '${p.latitude.toStringAsFixed(5)}, ${p.longitude.toStringAsFixed(5)}\n${stamp(updated?.toLocal().toIso8601String())}${phone == null ? '' : ' • ${const Distance()(phone!, p).round()} м'}',
                 ),
                 children: [
                   TextButton(
@@ -223,22 +309,23 @@ class _CarMapState extends ConsumerState<CarMap> {
                     },
                     child: const Text('Маршрут до автомобиля'),
                   ),
-                  TextButton(
-                    onPressed: () {
-                      if (c.zone == null) {
-                        d['zoneLat'] = p.latitude;
-                        d['zoneLon'] = p.longitude;
-                      } else {
-                        d.remove('zoneLat');
-                      }
-                      c.save();
-                    },
-                    child: Text(
-                      c.zone == null
-                          ? 'Создать геозону 500 м'
-                          : 'Удалить геозону',
+                  if (c.isDemo)
+                    TextButton(
+                      onPressed: () {
+                        if (c.zone == null) {
+                          d['zoneLat'] = p.latitude;
+                          d['zoneLon'] = p.longitude;
+                        } else {
+                          d.remove('zoneLat');
+                        }
+                        c.save();
+                      },
+                      child: Text(
+                        c.zone == null
+                            ? 'Создать геозону 500 м'
+                            : 'Удалить геозону',
+                      ),
                     ),
-                  ),
                 ],
               ),
             ),
@@ -259,7 +346,24 @@ class _TripsState extends ConsumerState<Trips> {
   DateTimeRange? range;
   @override
   Widget build(BuildContext context) {
-    final d = ref.watch(provider).d;
+    final c = ref.watch(provider), d = c.d;
+    if (!c.isDemo) {
+      return Padding(
+        padding: const EdgeInsets.all(12),
+        child: Align(
+          alignment: Alignment.topCenter,
+          child: panel(
+            const ListTile(
+              leading: Icon(Icons.route_outlined, color: cyan),
+              title: Text('Нет истории поездок'),
+              subtitle: Text(
+                'В режиме устройства доступны текущие показания. История поездок из симулятора хранится отдельно.',
+              ),
+            ),
+          ),
+        ),
+      );
+    }
     final today = DateUtils.dateOnly(DateTime.now());
     final rows = (d['trips'] as List).where((e) {
       final day = DateUtils.dateOnly(DateTime.parse(e['date']));

@@ -5,36 +5,58 @@ class Diagnostics extends ConsumerWidget {
   const Diagnostics({super.key});
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final d = ref.watch(provider).d;
-    final h = List<num>.from(d['history']);
+    final c = ref.watch(provider), d = c.d;
+    final h = (d['history'] as List).whereType<num>().toList();
+    final voltage = c.v.batteryVoltage;
+    final updated = c.v.lastUpdated;
+    final fault = d['fault'] as bool?,
+        transmissionFault = d['transFault'] as bool?;
+    String metric(num? value, String unit) =>
+        value == null ? '—' : '$value $unit';
     return ListView(
       padding: const EdgeInsets.all(14),
       children: [
+        if (!c.isDemo)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 12),
+            child: Text(
+              updated == null
+                  ? 'Показания модуля ещё не получены'
+                  : '${c.v.online ? 'Обновлено' : 'Нет связи • Последние показания'}  ${stamp(updated.toLocal().toIso8601String())}',
+              style: TextStyle(color: c.v.online ? muted : amber),
+            ),
+          ),
         for (final (name, values) in <(String, Map<String, String>)>[
           (
             'Двигатель',
             {
-              'Охлаждающая жидкость': "${d['temp']} °C",
-              'Обороты': "${d['rpm']} об/мин",
-              'Скорость': "${d['speed']} км/ч",
-              'Напряжение': "${decimal(d['volts'])} В",
-              'Нагрузка • впуск • дроссель': '—',
+              'Охлаждающая жидкость': metric(c.v.engineTemperature, '°C'),
+              'Обороты': metric(c.v.rpm, 'об/мин'),
+              'Скорость': metric(c.v.speed, 'км/ч'),
+              'Напряжение': voltage == null ? '—' : '${decimal(voltage)} В',
+              if (c.isDemo) 'Нагрузка • впуск • дроссель': '—',
             },
           ),
           (
-            'АКПП • Jatco',
+            c.isDemo ? 'АКПП • Jatco' : 'АКПП',
             {
-              'Температура масла': "${d['oil']} °C",
-              'Селектор': d['gear'],
-              'Передача': d['currentGear'] == 0 ? '—' : "${d['currentGear']}",
-              'Состояние': d['transFault'] ? 'Ошибка' : 'Норма',
+              'Температура масла': metric(c.v.transmissionTemperature, '°C'),
+              'Селектор': c.v.gearPosition ?? '—',
+              'Передача': (c.v.currentGear ?? 0) == 0
+                  ? '—'
+                  : '${c.v.currentGear}',
+              'Состояние': switch (transmissionFault) {
+                true => 'Ошибка',
+                false => 'Ошибок нет',
+                null => '—',
+              },
             },
           ),
           (
             'Аккумулятор',
             {
-              'Минимум': "${decimal(h.reduce(min))} В",
-              'Максимум': "${decimal(h.reduce(max))} В",
+              'Минимум': h.isEmpty ? '—' : '${decimal(h.reduce(min))} В',
+              'Максимум': h.isEmpty ? '—' : '${decimal(h.reduce(max))} В',
             },
           ),
         ])
@@ -55,7 +77,7 @@ class Diagnostics extends ConsumerWidget {
                         ],
                       ),
                     ),
-                  if (name == 'Аккумулятор')
+                  if (name == 'Аккумулятор' && h.isNotEmpty)
                     CustomPaint(
                       size: const Size(double.infinity, 55),
                       painter: Chart(h),
@@ -65,14 +87,24 @@ class Diagnostics extends ConsumerWidget {
             ),
           ),
         const Text('Ошибки и предупреждения • только чтение'),
-        if (!d['fault'] && !d['transFault'])
+        if (fault == false && transmissionFault == false)
           const ListTile(title: Text('Активных ошибок нет')),
-        if (d['fault'])
+        if (fault == null && transmissionFault == null)
+          const ListTile(title: Text('Модуль не передал данные об ошибках')),
+        if (fault == null && transmissionFault != null)
+          const ListTile(title: Text('Нет данных об ошибках двигателя')),
+        if (transmissionFault == null && fault != null)
+          const ListTile(title: Text('Нет данных об ошибках АКПП')),
+        if (!c.isDemo && fault == true)
+          const ListTile(title: Text('Ошибка двигателя')),
+        if (!c.isDemo && transmissionFault == true)
+          const ListTile(title: Text('Ошибка АКПП')),
+        if (c.isDemo && fault == true)
           const ListTile(
             title: Text('P0300 • Пропуски зажигания'),
             subtitle: Text('Обнаружены пропуски в нескольких цилиндрах'),
           ),
-        if (d['transFault'])
+        if (c.isDemo && transmissionFault == true)
           const ListTile(
             title: Text('P0700 • АКПП'),
             subtitle: Text('Блок управления трансмиссией сообщил об ошибке'),
@@ -157,9 +189,13 @@ class _EventsPageState extends ConsumerState<EventsPage> {
             onChanged: (v) => setState(() => filter = v!),
           ),
           if (logs.isEmpty)
-            const ListTile(
-              title: Text('Событий пока нет'),
-              subtitle: Text('Попробуйте запустить прогрев в деморежиме.'),
+            ListTile(
+              title: const Text('Событий пока нет'),
+              subtitle: Text(
+                c.isDemo
+                    ? 'Попробуйте запустить прогрев в деморежиме.'
+                    : 'Здесь появятся события вашего автомобиля.',
+              ),
             ),
           for (final (i, e) in logs.indexed) ...[
             if (i == 0 ||

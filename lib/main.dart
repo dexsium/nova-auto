@@ -6,6 +6,7 @@ import 'ui/dashboard.dart';
 import 'ui/map.dart';
 import 'ui/settings.dart';
 import 'ui/events.dart';
+import 'ui/connection.dart';
 import 'data/services.dart';
 
 Future<void> main() async {
@@ -13,10 +14,10 @@ Future<void> main() async {
   final store = await VehicleRepository.open();
   final notifications = NotificationService();
   await notifications.init();
-  final controller = VehicleStateController(
+  final controller = VehicleStateController.restore(
     await store.load(),
-    store,
-    notifications,
+    repository: store,
+    notifications: notifications,
   )..start();
   runApp(
     ProviderScope(
@@ -30,6 +31,7 @@ final router = GoRouter(
   routes: [
     GoRoute(path: '/', builder: (_, s) => const Garage()),
     GoRoute(path: '/events', builder: (_, s) => const EventsPage()),
+    GoRoute(path: '/connect', builder: (_, s) => const ConnectionPage()),
     GoRoute(path: '/sim', builder: (_, s) => const Settings(simulator: true)),
   ],
 );
@@ -60,7 +62,7 @@ class _NovaState extends ConsumerState<Nova> with WidgetsBindingObserver {
     if (state == AppLifecycleState.paused && c.d['pin'] == true) {
       setState(() => locked = true);
     }
-    if (state == AppLifecycleState.resumed) c.mock.tick(DateTime.now());
+    if (state == AppLifecycleState.resumed) c.resume();
   }
 
   @override
@@ -145,7 +147,7 @@ class _GarageState extends ConsumerState<Garage> {
                       ),
                     ),
                   ),
-                  label('ДЕМО', 11, cyan),
+                  label(ref.watch(provider.select((c) => c.badge)), 11, cyan),
                 ],
               ),
             ),

@@ -8,6 +8,9 @@ class Dashboard extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final c = ref.watch(provider), v = c.v, d = c.d;
     final busy = c.pending != null;
+    final demo = c.isDemo;
+    final available = c.canControl;
+    void connection() => context.push('/connect');
     final run = v.running;
     final err = v.engine == Engine.error;
     final start = c.pending?.action == Op.start;
@@ -16,12 +19,14 @@ class Dashboard extends ConsumerWidget {
     final color = [green, amber, red, muted][status];
     final canStop = run && v.block(Op.stop) == null;
     Future<void> send(Op a) async {
+      if (!demo || !available) return;
       if (d['bio'] == true &&
           [Op.disarm, Op.start, Op.stop].contains(a) &&
           !await biometric()) {
         if (context.mounted) message(context, 'Биометрия не подтверждена');
         return;
       }
+      if (!context.mounted || demo != c.isDemo) return;
       final error = await c.send(a);
       if (context.mounted && error != null) message(context, error);
     }
@@ -86,7 +91,7 @@ class Dashboard extends ConsumerWidget {
                                     AnimatedOpacity(
                                       opacity:
                                           part.startsWith('head') &&
-                                              !d['lights']
+                                              d['lights'] != true
                                           ? 0
                                           : 1,
                                       duration: Duration(
@@ -127,6 +132,19 @@ class Dashboard extends ConsumerWidget {
                                           subtitle: Text('2013 • ${d['Цвет']}'),
                                           onTap: () => Navigator.pop(context),
                                         ),
+                                        ListTile(
+                                          leading: const Icon(
+                                            Icons.bluetooth,
+                                            color: cyan,
+                                          ),
+                                          title: const Text(
+                                            'Подключить модуль',
+                                          ),
+                                          onTap: () {
+                                            Navigator.pop(context);
+                                            connection();
+                                          },
+                                        ),
                                       ]),
                                       child: Column(
                                         crossAxisAlignment:
@@ -136,7 +154,14 @@ class Dashboard extends ConsumerWidget {
                                             children: [
                                               label('N O V A   A U T O', 12),
                                               const SizedBox(width: 12),
-                                              label('ДЕМО', 10, muted),
+                                              GestureDetector(
+                                                onTap: connection,
+                                                child: label(
+                                                  c.badge,
+                                                  10,
+                                                  demo ? muted : cyan,
+                                                ),
+                                              ),
                                             ],
                                           ),
                                           Row(
@@ -196,7 +221,13 @@ class Dashboard extends ConsumerWidget {
                                       ),
                                     ),
                                   ),
-                                  if (v.online)
+                                  if (!demo && v.online)
+                                    const Icon(
+                                      Icons.bluetooth_connected,
+                                      size: 16,
+                                      color: cyan,
+                                    ),
+                                  if (demo && v.online)
                                     for (int i = 1; i <= 4; i++)
                                       Container(
                                         margin: const EdgeInsets.only(right: 2),
@@ -262,7 +293,11 @@ class Dashboard extends ConsumerWidget {
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
                         label(
-                          !v.online
+                          !demo && !v.online
+                              ? (c.moduleId == null
+                                    ? 'Модуль не подключён'
+                                    : 'Нет связи с модулем')
+                              : !v.online
                               ? 'Нет связи с автомобилем'
                               : start
                               ? (c.pending!.receipt == null
@@ -275,7 +310,14 @@ class Dashboard extends ConsumerWidget {
                               : err
                               ? 'Не удалось запустить двигатель'
                               : v.engine == Engine.unknown
-                              ? 'Состояние неизвестно'
+                              ? (demo
+                                    ? 'Состояние неизвестно'
+                                    : 'Двигатель • нет данных')
+                              : v.engine == Engine.starting ||
+                                    v.engine == Engine.sending
+                              ? 'Запуск двигателя…'
+                              : v.engine == Engine.stopping
+                              ? 'Остановка двигателя…'
                               : 'Двигатель выключен',
                           17,
                           !v.online
@@ -289,7 +331,7 @@ class Dashboard extends ConsumerWidget {
                               : Colors.white,
                           run ? FontWeight.w600 : FontWeight.normal,
                         ),
-                        if (!v.online)
+                        if (!v.online && d['updated'] != null)
                           label(
                             'Последние данные • ${stamp(d['updated'])}',
                             12,
@@ -302,40 +344,97 @@ class Dashboard extends ConsumerWidget {
                       ],
                     ),
                   ),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-                    children: [
-                      HoldButton(
-                        CupertinoIcons.lock,
-                        'Поставить на охрану',
-                        busy ? null : () => send(Op.arm),
-                        hold: false,
+                  if (!demo)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 16),
+                      child: panel(
+                        Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            if (v.online) ...[
+                              Row(
+                                children: [
+                                  const Icon(
+                                    Icons.bluetooth_connected,
+                                    color: green,
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Expanded(
+                                    child: Text(
+                                      c.moduleId!,
+                                      style: const TextStyle(
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 6),
+                              Text(
+                                'Прошивка ${v.firmwareVersion ?? '—'}  •  Пакет № ${d['seq']}',
+                                style: const TextStyle(color: muted),
+                              ),
+                            ] else
+                              const Text(
+                                'Подключите ESP32 по Bluetooth для получения показаний.',
+                                textAlign: TextAlign.center,
+                                style: TextStyle(color: muted),
+                              ),
+                            const SizedBox(height: 8),
+                            FilledButton.icon(
+                              onPressed: connection,
+                              icon: const Icon(Icons.bluetooth),
+                              label: Text(
+                                v.online
+                                    ? 'Управление подключением'
+                                    : 'Подключить модуль',
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
-                      HoldButton(
-                        run ? CupertinoIcons.stop : CupertinoIcons.power,
-                        run ? 'Остановить' : 'Запустить',
-                        busy || !v.online || run && !canStop
-                            ? null
-                            : () => send(run ? Op.stop : Op.start),
-                        large: true,
-                        busy: start || stop,
-                        color: !v.online || run && !canStop
-                            ? muted
-                            : run
-                            ? red
-                            : cyan,
-                      ),
-                      HoldButton(
-                        CupertinoIcons.lock_open,
-                        'Снять с охраны',
-                        busy ? null : () => send(Op.disarm),
-                        color: status == 1 ? amber : null,
-                      ),
-                    ],
-                  ),
+                    )
+                  else
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                      children: [
+                        HoldButton(
+                          CupertinoIcons.lock,
+                          'Поставить на охрану',
+                          busy || !available ? null : () => send(Op.arm),
+                          busy: c.pending?.action == Op.arm,
+                          color: available && status == 0 ? green : null,
+                        ),
+                        HoldButton(
+                          run ? CupertinoIcons.stop : CupertinoIcons.power,
+                          run ? 'Остановить' : 'Запустить',
+                          busy || !available || run && !canStop
+                              ? null
+                              : () => send(run ? Op.stop : Op.start),
+                          large: true,
+                          busy: start || stop,
+                          color: !available || run && !canStop
+                              ? muted
+                              : run
+                              ? red
+                              : cyan,
+                        ),
+                        HoldButton(
+                          CupertinoIcons.lock_open,
+                          'Снять с охраны',
+                          busy || !available ? null : () => send(Op.disarm),
+                          busy: c.pending?.action == Op.disarm,
+                          color: available && status == 1 ? amber : null,
+                        ),
+                      ],
+                    ),
                   const SizedBox(height: 5),
                   label(
-                    !v.online
+                    !demo
+                        ? (v.online
+                              ? 'Только чтение • команды недоступны'
+                              : 'Деморежим доступен в настройках')
+                        : !v.online
                         ? 'Команды недоступны'
                         : run && !canStop
                         ? 'Дистанционная остановка недоступна'
@@ -365,15 +464,18 @@ class TelemetryCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final d = v.data;
-    final f = v.fuel(d['tank'])!;
-    final color = f < .15
+    final f = v.fuel(d['tank']);
+    final color = f == null
+        ? muted
+        : f < .15
         ? red
         : f < .30
         ? amber
         : f < .50
         ? Colors.lime
         : cyan;
-    String temp(num t) => '${t > 0 ? '+' : ''}${t.round()} °C';
+    String temp(num? t) =>
+        t == null ? '—' : '${t > 0 ? '+' : ''}${t.round()} °C';
     Widget metric(String s, String title, bool bad) => Expanded(
       child: Column(
         children: [
@@ -392,7 +494,7 @@ class TelemetryCard extends StatelessWidget {
               label('Топливо'),
               const Spacer(),
               label(
-                '${d['fuel']} л',
+                d['fuel'] == null ? '—' : '${d['fuel']} л',
                 17,
                 color == red ? red : Colors.white,
                 FontWeight.bold,
@@ -402,7 +504,7 @@ class TelemetryCard extends StatelessWidget {
           Padding(
             padding: const EdgeInsets.symmetric(vertical: 10),
             child: TweenAnimationBuilder<double>(
-              tween: Tween(end: f),
+              tween: Tween(end: f ?? 0.0),
               duration: const Duration(milliseconds: 450),
               builder: (_, value, child) => LinearProgressIndicator(
                 value: value,
@@ -417,18 +519,27 @@ class TelemetryCard extends StatelessWidget {
             children: [
               label('Запас хода', 15, muted),
               const Spacer(),
-              label('${d['range'] ?? '≈ ${(d['fuel'] * 12).round()}'} км'),
+              label(
+                d['range'] == null &&
+                        (d['fuel'] == null || d['transport'] != 'demo')
+                    ? '—'
+                    : '${d['range'] ?? '≈ ${(d['fuel'] * 12).round()}'} км',
+              ),
             ],
           ),
           const Divider(height: 20),
           IntrinsicHeight(
             child: Row(
               children: [
-                metric(temp(d['temp']), 'Двигатель', d['temp'] > 105),
+                metric(temp(d['temp']), 'Двигатель', (d['temp'] ?? 0) > 105),
                 const VerticalDivider(),
                 metric(temp(d['inside']), 'Салон', false),
                 const VerticalDivider(),
-                metric('${decimal(d['volts'])} В', 'АКБ', d['volts'] < 11.8),
+                metric(
+                  d['volts'] == null ? '—' : '${decimal(d['volts'])} В',
+                  'АКБ',
+                  (d['volts'] ?? 12) < 11.8,
+                ),
               ],
             ),
           ),
@@ -438,7 +549,9 @@ class TelemetryCard extends StatelessWidget {
               label('Пробег', 15),
               const Spacer(),
               label(
-                '${d['odo']?.toString().replaceAllMapped(RegExp(r'(\d)(?=(\d{3})+$)'), (m) => '${m[1]} ') ?? '—'} км',
+                d['odo'] == null
+                    ? '—'
+                    : '${d['odo']?.toString().replaceAllMapped(RegExp(r'(\d)(?=(\d{3})+$)'), (m) => '${m[1]} ') ?? '—'} км',
               ),
             ],
           ),
