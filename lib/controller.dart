@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:latlong2/latlong.dart';
 import 'data/services.dart';
+import 'domain/journeys.dart';
 import 'data/mock.dart';
 import 'data/ble.dart';
 import 'data/session.dart';
@@ -133,14 +134,7 @@ class VehicleStateController extends ChangeNotifier {
       final frame = cloudFrame(link.id, data);
       final trips = (data['trips'] as List)
           .whereType<Json>()
-          .where(
-            (e) =>
-                e['trip'] is int &&
-                e['km'] is num &&
-                e['seconds'] is num &&
-                e['start'] is String &&
-                DateTime.tryParse(e['start']) != null,
-          )
+          .where(validTrip)
           .toList();
       final logs = _device['logs'] as List;
       for (final e
@@ -160,11 +154,13 @@ class VehicleStateController extends ChangeNotifier {
           'remote': key,
           'read': false,
           'time': when.toLocal().toIso8601String(),
-          'text': [
-            e['component'],
-            e['code'],
-            e['result'],
-          ].whereType<String>().join(' · '),
+          'text': e['component'] == 'geofence' && e['zone'] is String
+              ? "${e['code'] == 'zone_enter' ? 'Въезд в геозону' : 'Выезд из геозоны'} «${e['zone']}»"
+              : [
+                  e['component'],
+                  e['code'],
+                  e['result'],
+                ].whereType<String>().join(' · '),
         });
       }
       if (logs.length > 500) logs.length = 500;
@@ -225,6 +221,49 @@ class VehicleStateController extends ChangeNotifier {
     await _radio.writeAttribute(savedAddress!, n, bytes);
   }
 
+  List<Json> get zones => isDemo || remote?['zones'] is! List
+      ? []
+      : (remote!['zones'] as List)
+            .whereType<Json>()
+            .where(
+              (z) =>
+                  z['name'] is String &&
+                  z['id'] is int &&
+                  z['lat'] is num &&
+                  z['lat'].abs() <= 90 &&
+                  z['lon'] is num &&
+                  z['lon'].abs() <= 180 &&
+                  z['radius'] is int &&
+                  z['radius'] >= 100 &&
+                  z['radius'] <= 5000,
+            )
+            .toList();
+
+  Future<void> editZone(Json body) async {
+    final link = cloud;
+    if (link == null || isDemo || simulatedBoard) {
+      throw const LinkError('Подключите сервер.');
+    }
+    final response = await link.editZone(body);
+    if (_closed || link != cloud) return;
+    remote = {...?remote, 'zones': response['zones']};
+    notifyListeners();
+  }
+
+  Future<void> revokeAccess() async {
+    final link = cloud;
+    if (link == null || isDemo || simulatedBoard) {
+      throw const LinkError('Нет активной привязки.');
+    }
+    await link.revoke();
+    if (_closed || link != cloud) return;
+    _stop();
+    _device['push'] = false;
+    if (viaCloud) _device['online'] = false;
+    if (!nearby) _reconnect();
+    save();
+  }
+
   Future<void> setPush(bool enabled) async {
     final link = cloud;
     if (link == null || isDemo) throw const LinkError('Подключите сервер.');
@@ -267,6 +306,10 @@ class VehicleStateController extends ChangeNotifier {
     'bio',
     'notify',
     'price',
+    'priceConfigured',
+    'miles',
+    'fahrenheit',
+    'gallons',
     'tank',
     'minutes',
     ...events,
@@ -407,6 +450,10 @@ class VehicleStateController extends ChangeNotifier {
   void set(String key, dynamic value) {
     if (!isDemo && !_shared.contains(key) && !profile.containsKey(key)) return;
     final was = isDemo && within;
+    if (key == 'price') {
+      _device['priceConfigured'] = true;
+      _demo['priceConfigured'] = true;
+    }
     if (_shared.contains(key) || profile.containsKey(key)) {
       _demo[key] = value;
       _device[key] = value;

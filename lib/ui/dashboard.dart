@@ -480,8 +480,8 @@ class TelemetryCard extends StatelessWidget {
         : f < .50
         ? Colors.lime
         : cyan;
-    String temp(num? t) =>
-        t == null ? '—' : '${t > 0 ? '+' : ''}${t.round()} °C';
+    final units = Units(d);
+    String temp(num? t) => units.temperature(t, signed: true);
     Widget metric(String s, String title, bool bad) => Expanded(
       child: Column(
         children: [
@@ -500,7 +500,7 @@ class TelemetryCard extends StatelessWidget {
               label('Топливо'),
               const Spacer(),
               label(
-                d['fuel'] == null ? '—' : '${d['fuel']} л',
+                units.fuel(d['fuel'], compact: true),
                 17,
                 color == red ? red : Colors.white,
                 FontWeight.bold,
@@ -527,9 +527,10 @@ class TelemetryCard extends StatelessWidget {
               const Spacer(),
               label(
                 d['range'] == null &&
-                        (d['fuel'] == null || d['transport'] != 'demo')
-                    ? '—'
-                    : '${d['range'] ?? '≈ ${(d['fuel'] * 12).round()}'} км',
+                        d['fuel'] != null &&
+                        d['transport'] == 'demo'
+                    ? '≈ ${units.distance(d['fuel'] * 12)}'
+                    : units.distance(d['range']),
               ),
             ],
           ),
@@ -554,11 +555,7 @@ class TelemetryCard extends StatelessWidget {
             children: [
               label('Пробег', 15),
               const Spacer(),
-              label(
-                d['odo'] == null
-                    ? '—'
-                    : '${d['odo']?.toString().replaceAllMapped(RegExp(r'(\d)(?=(\d{3})+$)'), (m) => '${m[1]} ') ?? '—'} км',
-              ),
+              label(units.distance(d['odo'], grouped: true)),
             ],
           ),
         ],

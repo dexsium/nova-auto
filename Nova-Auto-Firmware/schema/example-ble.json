@@ -2,7 +2,7 @@
   "v": 1,
   "id": "NOVA-DEMO-001",
   "seq": 1,
-  "firmware": "SIM-0.2.0",
+  "firmware": "SIM-0.3.0",
   "uptime": 0,
   "simulation": true,
   "lat": 54.9848,

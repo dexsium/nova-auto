@@ -193,6 +193,87 @@ test(
     assert.equal(sync.events.length, 1)
     assert.equal(sync.trips.length, 1)
     assert.equal((await call(root + 'trips/3', owner)).points.length, 1)
+    assert.deepEqual(sync.trips[0].preview, [[50, 73]])
+    assert.equal(sync.session.board, reg.hardwareVersion)
+    assert.equal(sync.trips[0].litres, null)
+    await send('location', {
+      trip: 3,
+      time: '2020-01-01T10:00:00Z',
+      lat: 20,
+      lon: 30,
+    })
+    assert.equal(
+      (await call(root + 'track', owner, { trip: 3, start: stamp, end: stamp }))
+        .points.length,
+      1,
+    )
+    assert.deepEqual((await call(root + 'sync', owner)).trips[0].preview, [
+      [50, 73],
+    ])
+    const zone = { name: 'Гараж', lat: 50, lon: 73, radius: 300 }
+    await call(root + 'zones', device, zone, 401)
+    await call(root + 'zones', owner, { ...zone, lat: 99 }, 400)
+    await call(root + 'zones', owner, { ...zone, radius: 20 }, 400)
+    const zoned = await call(root + 'zones', owner, zone)
+    assert.equal(zoned.zones[0].inside, null)
+    const at = (i) =>
+      new Date(Date.parse(stamp) + 1000 * i).toISOString().replace('.000Z', 'Z')
+    const fix = (n, lat, o = {}) =>
+      send('telemetry', {
+        ...sample,
+        ...reg,
+        simulation: false,
+        deviceId: id,
+        timestamp: at(n),
+        gpsTimestamp: at(n),
+        latitude: lat,
+        longitude: 73,
+        gpsFix: true,
+        gpsAccuracy: 8,
+        ...o,
+      })
+    await fix(1, 50)
+    await fix(2, 50.0027)
+    await fix(3, 50.02, { gpsFix: false })
+    await fix(4, 50.02, { gpsAccuracy: 200 })
+    await fix(5, 50.02, { gpsTimestamp: at(-150) })
+    let state = await call(root + 'sync', owner)
+    assert.equal(state.zones[0].inside, 1)
+    assert.equal(state.events.length, 1)
+    await fix(6, 50.02)
+    await fix(7, 50.02)
+    await fix(8, 50, { gpsAccuracy: null })
+    state = await call(root + 'sync', owner)
+    assert.equal(state.zones[0].inside, 0)
+    await fix(13, 50, { gpsAccuracy: null })
+    state = await call(root + 'sync', owner)
+    assert.deepEqual(
+      state.events.map((e) => e.code),
+      ['zone_enter', 'zone_exit', 'impact'],
+    )
+    assert.equal(state.events[0].zone, zone.name)
+    assert.equal(state.zones[0].inside, 1)
+    await call(root + 'zones', owner, { remove: zoned.zones[0].id })
+    assert.deepEqual((await call(root + 'sync', owner)).zones, [])
+    for (let i = 4; i <= 103; i++)
+      await send('trips', {
+        trip: i,
+        start: stamp,
+        end: stamp,
+        seconds: 0,
+        km: 0,
+        stopped: 0,
+        peak: 0,
+        avg: 0,
+        litres: 0.1,
+      })
+    state = await call(root + 'sync', owner)
+    assert.equal(state.trips.length, 100)
+    assert.equal(state.trips[0].litres, 0.1)
+    const older = await call(root + 'history', owner, { before: state.next })
+    assert.equal(older.next, null)
+    assert.equal(older.trips.length, 1)
+    assert.equal(older.trips[0].trip, 3)
     const received = once(c, 'message')
     const cmd = await call(root + 'status', owner, {}, 202)
     const [topic, payload] = await received
@@ -209,7 +290,12 @@ test(
       execFileSync(process.execPath, ['admin.mjs', op, id], { env })
         .toString()
         .trim()
-    admin('revoke')
+    c = await mqtt.connectAsync(url, io)
+    await call(root + 'revoke', owner, {}, 400)
+    await call(root + 'revoke', device, { confirm: id }, 401)
+    const disconnected = once(c, 'close')
+    await call(root + 'revoke', owner, { confirm: id })
+    await disconnected
     await call(root + 'sync', owner, null, 401)
     await call(root + 'register', device, reg, 401)
     const replacement = await call(
@@ -219,7 +305,10 @@ test(
       201,
     )
     assert.notEqual(replacement.owner, owner)
-    assert.equal((await call(root + 'sync', replacement.owner)).trips.length, 1)
+    assert.equal(
+      (await call(root + 'sync', replacement.owner)).trips.length,
+      100,
+    )
     await call(root + 'register', replacement.device, reg)
     await call(root + 'sync', owner, null, 401)
     admin('revoke')
@@ -318,9 +407,15 @@ test('APNs request format, offline queue, retry, mute and expired device without
   status = 200
   await flush(localOnly)
   assert.equal(one('SELECT COUNT(*) AS n FROM alerts').n, 0)
+  alert(id, 'zone_enter')
+  alert(id, 'zone_exit')
+  await flush(localOnly)
+  await flush(localOnly)
+  assert.equal(requests.length, 4)
+  assert.match(JSON.parse(requests[2].body).aps.alert.body, /геозон/)
   status = 410
   alert(id, 'door')
   await flush(localOnly)
   assert.equal(unit(id).token, null)
-  assert.equal(requests.length, 3)
+  assert.equal(requests.length, 5)
 })

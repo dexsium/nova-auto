@@ -4,6 +4,7 @@ export 'package:flutter/material.dart';
 export 'package:flutter/cupertino.dart' show CupertinoIcons;
 export 'package:flutter_riverpod/flutter_riverpod.dart';
 export '../controller.dart';
+export '../domain/units.dart';
 
 const bg = Color(0xff05090d),
     cyan = Color(0xff62f2f2),
@@ -43,11 +44,11 @@ Widget panel(Widget child) => Container(
 void message(BuildContext context, String text) => ScaffoldMessenger.of(context)
   ..hideCurrentSnackBar()
   ..showSnackBar(SnackBar(content: Text(text)));
-Future<bool> biometric() async {
+Future<bool> biometric({bool allowPasscode = false}) async {
   try {
     return await LocalAuthentication().authenticate(
       localizedReason: 'Подтвердите действие в Nova Auto',
-      options: const AuthenticationOptions(biometricOnly: true),
+      options: AuthenticationOptions(biometricOnly: !allowPasscode),
     );
   } catch (_) {
     return false;

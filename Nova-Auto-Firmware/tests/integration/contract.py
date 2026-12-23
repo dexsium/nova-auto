@@ -36,6 +36,9 @@ try:
     for scenario in range(1,21):
         state=http('scenario',{'id':scenario})
         check('state',state)
+        wire=http('telemetry')
+        check('state',wire)
+        assert 'metadata' in wire and len(json.dumps(wire,separators=(',',':')).encode())<=6656
         details=http('details')
         check('state',details)
         assert state['deviceId']=='NOVA-DEMO-001' and state['simulation']

@@ -10,7 +10,7 @@
 namespace nova {
 using std::string;
 using Sec = int64_t;
-inline constexpr char version[] = "0.2.0";
+inline constexpr char version[] = "0.3.0";
 enum Field {
   deviceId,
   vehicleId,
@@ -203,6 +203,7 @@ struct VehicleState {
   }
   string compact();
   string json(bool metadata = false) const;
+  string telemetry() const;
   string details(Field k) const;
 };
 template <class T, size_t N> struct Ring {

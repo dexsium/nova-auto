@@ -7,6 +7,7 @@ class Diagnostics extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final c = ref.watch(provider), d = c.d;
     final h = (d['history'] as List).whereType<num>().toList();
+    final units = Units(d);
     final voltage = c.v.batteryVoltage;
     final updated = c.v.lastUpdated;
     final fault = d['fault'] as bool?,
@@ -30,9 +31,9 @@ class Diagnostics extends ConsumerWidget {
           (
             'Двигатель',
             {
-              'Охлаждающая жидкость': metric(c.v.engineTemperature, '°C'),
+              'Охлаждающая жидкость': units.temperature(c.v.engineTemperature),
               'Обороты': metric(c.v.rpm, 'об/мин'),
-              'Скорость': metric(c.v.speed, 'км/ч'),
+              'Скорость': units.speed(c.v.speed),
               'Напряжение': voltage == null ? '—' : '${decimal(voltage)} В',
               if (c.isDemo) 'Нагрузка • впуск • дроссель': '—',
             },
@@ -40,7 +41,9 @@ class Diagnostics extends ConsumerWidget {
           (
             c.isDemo ? 'АКПП • Jatco' : 'АКПП',
             {
-              'Температура масла': metric(c.v.transmissionTemperature, '°C'),
+              'Температура масла': units.temperature(
+                c.v.transmissionTemperature,
+              ),
               'Селектор': c.v.gearPosition ?? '—',
               'Передача': (c.v.currentGear ?? 0) == 0
                   ? '—'
@@ -96,6 +99,59 @@ class Diagnostics extends ConsumerWidget {
                 ],
               ),
             ),
+          ),
+        if (!c.isDemo && updated != null)
+          ExpansionTile(
+            title: const Text('Время показаний'),
+            subtitle: const Text(
+              'Если модуль не передал время замера, указано время пакета.',
+            ),
+            children: [
+              for (final e in const {
+                'temp': 'Двигатель',
+                'inside': 'Салон',
+                'oil': 'АКПП',
+                'volts': 'АКБ',
+                'fuel': 'Топливо',
+                'odo': 'Пробег',
+                'speed': 'Скорость',
+                'rpm': 'Обороты',
+                'humidity': 'Влажность',
+                'pressure': 'Давление',
+                'backup': 'Резервная батарея',
+                'dbm': 'Сигнал',
+                'lat': 'GPS',
+              }.entries)
+                if (d[e.key] != null)
+                  Builder(
+                    builder: (_) {
+                      final reading = c.v.reading<num>(e.key);
+                      final meta = d['metadata']?[e.key];
+                      final seconds = reading.updated == null
+                          ? null
+                          : DateTime.now()
+                                .difference(reading.updated!)
+                                .inSeconds;
+                      final stale =
+                          !c.v.online ||
+                          seconds == null ||
+                          seconds < 0 ||
+                          meta?['fresh'] == false ||
+                          (meta?['ttl'] is num &&
+                              meta['ttl'] > 0 &&
+                              seconds > meta['ttl']);
+                      return ListTile(
+                        dense: true,
+                        title: Text(e.value),
+                        subtitle: Text(
+                          "${meta == null ? 'Пакет' : 'Замер'} · ${stamp(reading.updated?.toLocal().toIso8601String())}"
+                          "${stale ? ' · устарело' : ''}",
+                          style: TextStyle(color: stale ? amber : muted),
+                        ),
+                      );
+                    },
+                  ),
+            ],
           ),
         const Text('Ошибки и предупреждения • только чтение'),
         if (fault == false && transmissionFault == false)

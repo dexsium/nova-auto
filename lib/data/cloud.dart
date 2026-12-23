@@ -10,6 +10,8 @@ import '../domain/vehicle.dart';
 import 'ble.dart';
 
 const alerts = {
+  'zone_enter': 16,
+  'zone_exit': 16,
   'door': 2,
   'trunk': 3,
   'hood': 4,
@@ -117,9 +119,35 @@ VehicleState? cloudFrame(String id, Json sync, {DateTime? at}) {
   final gps =
       DateTime.tryParse(t['gpsTimestamp'] ?? '') ??
       stamp.subtract(Duration(seconds: (d['gpsAge'] as num? ?? 0).round()));
-  d['metadata'] = {
-    'lat': {'updated': gps.toLocal().toIso8601String()},
-  };
+  final meta = <String, dynamic>{};
+  for (final entry in {
+    ...keys,
+    for (final k in ['speed', 'rpm', 'currentGear', 'heading']) k: k,
+  }.entries) {
+    final item = t['metadata'] is Json ? t['metadata'][entry.value] : null;
+    if (item is! Json) continue;
+    final received = item['received'] is String
+        ? DateTime.tryParse(item['received'])
+        : null;
+    if (received == null || received.isAfter(stamp) || item['ttl'] is! num) {
+      continue;
+    }
+    meta[entry.key] = {
+      'updated': received.toLocal().toIso8601String(),
+      'ttl': item['ttl'],
+      'source': item['source'] is String ? item['source'] : 'cloud',
+      'fresh': item['fresh'] == true,
+    };
+  }
+  for (final key in ['lat', 'lon']) {
+    meta[key] = {
+      'updated': gps.toLocal().toIso8601String(),
+      'source': 'gnss',
+      'ttl': 75,
+      'fresh': fix,
+    };
+  }
+  d['metadata'] = meta;
   return packet;
 }
 
@@ -238,6 +266,15 @@ class NovaCloud {
   Future<Json> _json(String path, [Json? data]) async =>
       jsonDecode(utf8.decode(await _request(path, data, 2000000))) as Json;
   Future<Json> sync() => _json('$_root/sync');
+  Future<Json> history(int before) =>
+      _json('$_root/history', {'before': before});
+  Future<Json> editZone(Json body) => _json('$_root/zones', body);
+  Future<void> revoke() async {
+    final res = await _json('$_root/revoke', {'confirm': id});
+    if (res['revoked'] != id) throw const FormatException();
+    await forget(id);
+  }
+
   Future<Json> status() => _json('$_root/status', {});
   Future<void> push(bool on, Json settings) async {
     final token = on
@@ -259,7 +296,13 @@ class NovaCloud {
 
   Future<List<LatLng>> route(Json trip) async {
     final n = trip['trip'] as int;
-    final points = (await _json('$_root/trips/$n'))['points'] as List;
+    final points =
+        (await _json('$_root/track', {
+              'trip': n,
+              'start': trip['start'],
+              'end': trip['end'],
+            }))['points']
+            as List;
     return [
       for (final p in points)
         if (p['trip'] == n &&

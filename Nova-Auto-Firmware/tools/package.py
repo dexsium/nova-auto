@@ -64,7 +64,7 @@ for f in ('Flash_Firmware.ps1','Flash_Firmware.bat','Monitor_Device.bat','README
 shutil.copy('docs/S3_N16R8.md',out)
 if len(sys.argv)==3 and P('size.txt').exists():shutil.copy('size.txt',out)
 if P('dependencies.lock').exists():shutil.copy('dependencies.lock',out)
-meta={'version':'0.2.0','commit':os.getenv('GITHUB_SHA','local'),'date':datetime.datetime.now(datetime.timezone.utc).isoformat(),'idf':'5.5.6','controller':controller,'target':chip,'bootOffset':boot,'psramMB':8 if s3 else 0,'psramMode':'octal' if s3 else None,'flashMB':int(mb),'profile':profile,'features':['simulation','ble-read','spiffs'] if profile=='SIMULATION' else ['ble-read','spiffs','nvs','opt-in-i2c','listen-only-twai','opt-in-pppos','mqtts'],'physicalCommands':False,'slots':slots,'size':size,'sha256':hashlib.sha256((out/'nova-auto.bin').read_bytes()).hexdigest()}
+meta={'version':'0.3.0','commit':os.getenv('GITHUB_SHA','local'),'date':datetime.datetime.now(datetime.timezone.utc).isoformat(),'idf':'5.5.6','controller':controller,'target':chip,'bootOffset':boot,'psramMB':8 if s3 else 0,'psramMode':'octal' if s3 else None,'flashMB':int(mb),'profile':profile,'features':['simulation','ble-read','spiffs'] if profile=='SIMULATION' else ['ble-read','spiffs','nvs','opt-in-i2c','listen-only-twai','opt-in-pppos','mqtts'],'physicalCommands':False,'slots':slots,'size':size,'sha256':hashlib.sha256((out/'nova-auto.bin').read_bytes()).hexdigest()}
 (out/'manifest.json').write_text(json.dumps(meta,indent=2))
 with (out/'SHA256SUMS.txt').open('w',encoding='ascii') as hashes:
     for f in sorted(out.rglob('*')):

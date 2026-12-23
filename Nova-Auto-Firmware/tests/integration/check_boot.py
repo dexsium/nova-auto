@@ -22,8 +22,8 @@ def validate(text):
         raise ValueError("Missing or failed S3 boot check")
     if (int(boot[2]), int(boot[3])) != CAPACITY or int(boot[4]) <= 0:
         raise ValueError("Unexpected Flash, PSRAM or checkpoint")
-    if not re.search(r"Nova Auto 0\.2\.0 ESP32-S3-DevKitC-1-N16R8 nova-[0-9a-f]{12}\. USB: pair", latest):
-        raise ValueError("Expected 0.2.0 DEVELOPMENT hardware, not a simulator")
+    if not re.search(r"Nova Auto 0\.3\.0 ESP32-S3-DevKitC-1-N16R8 nova-[0-9a-f]{12}\. USB: pair", latest):
+        raise ValueError("Expected 0.3.0 DEVELOPMENT hardware, not a simulator")
     if re.search(r"Guru Meditation|Brownout detector|rst:0x|ESP-ROM:|abort\(\)", latest):
         raise ValueError("Device reset or abort after memory check")
     health = None
@@ -45,7 +45,7 @@ class Fixtures(unittest.TestCase):
     # Synthetic protocol fixtures only. Do not treat as physical measurements.
     sample = (
         "Nova memory board=ESP32-S3-DevKitC-1-N16R8 flash=16777216 psram=8388608 checkpoint=8192 status=OK\n"
-        "Nova Auto 0.2.0 ESP32-S3-DevKitC-1-N16R8 nova-0123456789ab. USB: pair\n"
+        "Nova Auto 0.3.0 ESP32-S3-DevKitC-1-N16R8 nova-0123456789ab. USB: pair\n"
         '{"heap":100000,"flash":16777216,"psram":8388608,"storageMounted":true}\n'
     )
 

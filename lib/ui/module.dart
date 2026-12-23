@@ -54,6 +54,13 @@ class _ModulePageState extends ConsumerState<ModulePage> {
       feedback = null;
     });
     try {
+      final c = ref.read(provider), id = ref.read(provider).moduleId;
+      if (done != null && c.d['bio'] == true) {
+        if (!await biometric()) {
+          throw const LinkError('Биометрия не подтверждена.');
+        }
+        if (!mounted || c.moduleId != id || c.isDemo) return;
+      }
       await work();
       feedback = done;
     } catch (e) {
@@ -297,7 +304,10 @@ class _ModulePageState extends ConsumerState<ModulePage> {
                           busy ||
                               (!c.pushEnabled && data?['pushAvailable'] != true)
                           ? null
-                          : (on) => run(() => c.setPush(on)),
+                          : (on) => run(
+                              () => c.setPush(on),
+                              on ? 'Push включены' : 'Push отключены',
+                            ),
                     ),
                   ],
                   field(apn, 'APN оператора SIM-карты'),

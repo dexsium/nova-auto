@@ -1,9 +1,15 @@
 import 'dart:async';
+import 'dart:math' as math;
+import 'places.dart';
+import '../domain/journeys.dart';
 import 'common.dart';
 import 'package:flutter_map/flutter_map.dart';
-import 'package:latlong2/latlong.dart';
+import 'package:latlong2/latlong.dart' hide Path;
+import 'dart:ui' as ui;
 import 'package:geolocator/geolocator.dart';
 import 'package:url_launcher/url_launcher.dart';
+
+part 'trips.dart';
 
 class CarMap extends ConsumerWidget {
   final List<LatLng>? route;
@@ -130,13 +136,20 @@ class _PositionMapState extends ConsumerState<_PositionMap> {
     final updated = widget.updated;
     final age = updated == null ? null : DateTime.now().difference(updated);
     final stale =
-        !c.v.online || age == null || age.isNegative || age.inMinutes >= 1;
+        !c.v.online ||
+        (!c.isDemo && d['fix'] != true) ||
+        age == null ||
+        age.isNegative ||
+        age.inMinutes >= 1;
     final heading = c.v.heading;
     return Stack(
       children: [
         FlutterMap(
           mapController: controller,
           options: MapOptions(
+            onLongPress: r == null && !c.isDemo && c.cloud != null
+                ? (_, point) => editZone(context, c, point: point)
+                : null,
             initialCenter: r?.first ?? p,
             initialZoom: 14,
             initialCameraFit: r == null
@@ -204,6 +217,20 @@ class _PositionMapState extends ConsumerState<_PositionMap> {
               PolylineLayer(
                 polylines: [Polyline(points: r, color: cyan, strokeWidth: 5)],
               ),
+            if (r == null && c.zones.isNotEmpty)
+              CircleLayer(
+                circles: [
+                  for (final z in c.zones)
+                    CircleMarker(
+                      point: LatLng(z['lat'].toDouble(), z['lon'].toDouble()),
+                      useRadiusInMeter: true,
+                      radius: z['radius'].toDouble(),
+                      color: cyan.withValues(alpha: .11),
+                      borderColor: cyan,
+                      borderStrokeWidth: 1.5,
+                    ),
+                ],
+              ),
             if (c.zone != null && r == null)
               CircleLayer(
                 circles: [
@@ -219,13 +246,24 @@ class _PositionMapState extends ConsumerState<_PositionMap> {
               ),
             MarkerLayer(
               markers: [
+                if (r != null)
+                  Marker(
+                    point: r.first,
+                    child: const Icon(Icons.trip_origin, color: green),
+                  ),
                 Marker(
                   point: r?.last ?? p,
                   width: 42,
                   height: 42,
                   child: CircleAvatar(
-                    backgroundColor: stale ? muted : cyan,
-                    child: heading == null
+                    backgroundColor: r != null
+                        ? amber
+                        : stale
+                        ? muted
+                        : cyan,
+                    child: r != null
+                        ? const Icon(Icons.flag, color: bg)
+                        : heading == null
                         ? const Icon(Icons.directions_car, color: bg)
                         : Transform.rotate(
                             angle: heading * .0174533,
@@ -265,6 +303,16 @@ class _PositionMapState extends ConsumerState<_PositionMap> {
                 icon: Icon(night ? Icons.light_mode : Icons.dark_mode),
               ),
               if (r == null) ...[
+                if (!c.isDemo)
+                  IconButton.filled(
+                    tooltip: 'Геозоны',
+                    onPressed: () => Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => const ZonesPage(),
+                      ),
+                    ),
+                    icon: const Icon(Icons.radar),
+                  ),
                 IconButton.filled(
                   onPressed: () => controller.move(p, 15),
                   icon: const Icon(Icons.directions_car),
@@ -282,51 +330,69 @@ class _PositionMapState extends ConsumerState<_PositionMap> {
             left: 10,
             right: 10,
             bottom: 8,
-            child: panel(
-              ExpansionTile(
-                tilePadding: EdgeInsets.zero,
-                title: Text(
-                  stale
-                      ? 'Последняя позиция'
-                      : '${c.v.vehicleName ?? 'Автомобиль'} • ${c.v.speed ?? '—'} км/ч',
-                ),
-                subtitle: Text(
-                  '${p.latitude.toStringAsFixed(5)}, ${p.longitude.toStringAsFixed(5)}\n${stamp(updated?.toLocal().toIso8601String())}${phone == null ? '' : ' • ${const Distance()(phone!, p).round()} м'}',
-                ),
-                children: [
-                  TextButton(
-                    onPressed: () async {
-                      if (!await launchUrl(
-                            Uri.https('yandex.ru', '/maps/', {
-                              'rtext': '~${p.latitude},${p.longitude}',
-                              'rtt': 'pd',
-                            }),
-                            mode: LaunchMode.externalApplication,
-                          ) &&
-                          context.mounted) {
-                        message(context, 'Не удалось открыть маршрут');
-                      }
-                    },
-                    child: const Text('Маршрут до автомобиля'),
-                  ),
-                  if (c.isDemo)
-                    TextButton(
-                      onPressed: () {
-                        if (c.zone == null) {
-                          d['zoneLat'] = p.latitude;
-                          d['zoneLon'] = p.longitude;
-                        } else {
-                          d.remove('zoneLat');
-                        }
-                        c.save();
-                      },
-                      child: Text(
-                        c.zone == null
-                            ? 'Создать геозону 500 м'
-                            : 'Удалить геозону',
-                      ),
+            child: ConstrainedBox(
+              constraints: BoxConstraints(
+                maxHeight: MediaQuery.sizeOf(context).height * .56,
+              ),
+              child: SingleChildScrollView(
+                child: panel(
+                  ExpansionTile(
+                    tilePadding: EdgeInsets.zero,
+                    title: Text(
+                      stale
+                          ? 'Последняя позиция'
+                          : '${c.v.vehicleName ?? 'Автомобиль'} • ${Units(d).speed(c.v.speed)}',
                     ),
-                ],
+                    subtitle: Text(
+                      '${p.latitude.toStringAsFixed(5)}, ${p.longitude.toStringAsFixed(5)}\n${stamp(updated?.toLocal().toIso8601String())}${phone == null ? '' : ' • ${const Distance()(phone!, p).round()} м'}',
+                    ),
+                    children: [
+                      TextButton(
+                        onPressed: () async {
+                          if (!await launchUrl(
+                                Uri.https('yandex.ru', '/maps/', {
+                                  'rtext': '~${p.latitude},${p.longitude}',
+                                  'rtt': 'pd',
+                                }),
+                                mode: LaunchMode.externalApplication,
+                              ) &&
+                              context.mounted) {
+                            message(context, 'Не удалось открыть маршрут');
+                          }
+                        },
+                        child: const Text('Маршрут до автомобиля'),
+                      ),
+                      if (!c.isDemo) ...[
+                        PlaceLabel(
+                          p,
+                          stale ? 'Последняя позиция' : 'Автомобиль',
+                        ),
+                        if (c.cloud != null)
+                          TextButton(
+                            onPressed: () => editZone(context, c, point: p),
+                            child: const Text('Создать геозону здесь'),
+                          ),
+                      ],
+                      if (c.isDemo)
+                        TextButton(
+                          onPressed: () {
+                            if (c.zone == null) {
+                              d['zoneLat'] = p.latitude;
+                              d['zoneLon'] = p.longitude;
+                            } else {
+                              d.remove('zoneLat');
+                            }
+                            c.save();
+                          },
+                          child: Text(
+                            c.zone == null
+                                ? 'Создать геозону 500 м'
+                                : 'Удалить геозону',
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
               ),
             ),
           ),
@@ -347,100 +413,8 @@ class _TripsState extends ConsumerState<Trips> {
   @override
   Widget build(BuildContext context) {
     final c = ref.watch(provider), d = c.d;
-    if (!c.isDemo) {
-      final rows = (d['trips'] as List).whereType<Json>().toList()
-        ..sort((a, b) => b['start'].compareTo(a['start']));
-      if (rows.isNotEmpty) {
-        return RefreshIndicator(
-          onRefresh: c.sync,
-          child: ListView.builder(
-            physics: const AlwaysScrollableScrollPhysics(),
-            padding: const EdgeInsets.all(14),
-            itemCount: rows.length,
-            itemBuilder: (context, index) {
-              final row = rows[index];
-              final title = stamp(
-                DateTime.parse(row['start']).toLocal().toIso8601String(),
-              );
-              return Padding(
-                padding: const EdgeInsets.only(bottom: 10),
-                child: panel(
-                  ListTile(
-                    contentPadding: EdgeInsets.zero,
-                    leading: const Icon(Icons.route_outlined, color: cyan),
-                    title: Text(title),
-                    subtitle: Text(
-                      [
-                        '${decimal(row['km'])} км',
-                        '${(row['seconds'] / 60).round()} мин',
-                        'Средняя скорость ${decimal(row['avg'])} км/ч',
-                        'Максимум ${decimal(row['peak'])} км/ч',
-                      ].join(' · '),
-                    ),
-                    trailing: const Icon(Icons.chevron_right),
-                    onTap: () async {
-                      final link = c.cloud;
-                      if (link == null) {
-                        message(
-                          context,
-                          'Подключите сервер для загрузки маршрута.',
-                        );
-                        return;
-                      }
-                      try {
-                        final points = await link.route(row);
-                        if (!context.mounted || link != c.cloud) return;
-                        if (points.length < 2) {
-                          message(
-                            context,
-                            'Для маршрута пока недостаточно координат.',
-                          );
-                          return;
-                        }
-                        Navigator.of(context).push(
-                          MaterialPageRoute(
-                            builder: (_) => Scaffold(
-                              appBar: AppBar(title: Text(title)),
-                              body: _PositionMap(
-                                position: points.first,
-                                route: points,
-                                updated: DateTime.parse(row['end']),
-                              ),
-                            ),
-                          ),
-                        );
-                      } catch (_) {
-                        if (context.mounted) {
-                          message(
-                            context,
-                            'Не удалось загрузить маршрут. Проверьте подключение.',
-                          );
-                        }
-                      }
-                    },
-                  ),
-                ),
-              );
-            },
-          ),
-        );
-      }
-      return Padding(
-        padding: const EdgeInsets.all(12),
-        child: Align(
-          alignment: Alignment.topCenter,
-          child: panel(
-            const ListTile(
-              leading: Icon(Icons.route_outlined, color: cyan),
-              title: Text('Нет истории поездок'),
-              subtitle: Text(
-                'После привязки сервера здесь появятся завершённые поездки с GPS вашего модуля.',
-              ),
-            ),
-          ),
-        ),
-      );
-    }
+    if (!c.isDemo) return _DeviceTrips(key: ValueKey(c.moduleId));
+    final units = Units(d);
     final today = DateUtils.dateOnly(DateTime.now());
     final rows = (d['trips'] as List).where((e) {
       final day = DateUtils.dateOnly(DateTime.parse(e['date']));
@@ -496,9 +470,13 @@ class _TripsState extends ConsumerState<Trips> {
           Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              label('${sum('km')} км  •  ${sum('mins')} мин', 22, cyan),
+              label(
+                '${units.distance(sum('km'), digits: 1)}  •  ${sum('mins')} мин',
+                22,
+                cyan,
+              ),
               Text(
-                'Поездок: ${rows.length}   •   ${decimal(sum('litres'))} л   •   ${decimal(sum('litres') * d['price'])} ₽',
+                'Поездок: ${rows.length}   •   ${units.fuel(sum('litres'))}   •   ${decimal(sum('litres') * d['price'])} ₽',
               ),
             ],
           ),
@@ -509,7 +487,7 @@ class _TripsState extends ConsumerState<Trips> {
               final start = DateTime.parse(e['date']),
                   end = start.add(Duration(minutes: e['mins']));
               final details =
-                  '${stamp(e['date'])} – ${stamp(end.toIso8601String()).substring(12)}\n${e['km']} км • ${e['mins']} мин • ${decimal(e['litres'] * d['price'])} ₽';
+                  '${stamp(e['date'])} – ${stamp(end.toIso8601String()).substring(12)}\n${units.distance(e['km'], digits: 1)} • ${e['mins']} мин • ${decimal(e['litres'] * d['price'])} ₽';
               return ListTile(
                 contentPadding: EdgeInsets.zero,
                 leading: const Icon(Icons.route, color: cyan),
@@ -526,7 +504,7 @@ class _TripsState extends ConsumerState<Trips> {
                             const Expanded(child: CarMap(route: path)),
                             panel(
                               Text(
-                                '$details\nСредняя ${(e['km'] * 60 / e['mins']).round()} км/ч • Макс. 68 км/ч\nТопливо ${decimal(e['litres'])} л',
+                                '$details\nСредняя ${units.speed(e['km'] * 60 / e['mins'])} • Макс. ${units.speed(68)}\nТопливо ${units.fuel(e['litres'])}',
                               ),
                             ),
                           ],

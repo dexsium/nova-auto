@@ -2,6 +2,15 @@
  "$schema": "https://json-schema.org/draft/2020-12/schema",
  "type": "object",
  "properties": {
+  "ages": {
+   "type": "object",
+   "additionalProperties": {
+    "type": "array",
+    "minItems": 2,
+    "maxItems": 2,
+    "items": { "type": "integer", "minimum": 0, "maximum": 4294967295 }
+   }
+  },
   "v": {
    "const": 1
   },

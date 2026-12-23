@@ -261,6 +261,36 @@ class NovaPacket {
         },
       };
     }
+    final ages = raw['ages'];
+    if (ages is Json) {
+      for (final entry in ages.entries) {
+        final key = entry.key, pair = entry.value;
+        if (!numbers.containsKey(key) ||
+            d[key] == null ||
+            ['lat', 'lon', 'gpsAge', 'uptime'].contains(key)) {
+          continue;
+        }
+        if (pair is! List ||
+            pair.length != 2 ||
+            pair.first is! int ||
+            pair.last is! int ||
+            pair.first < 0 ||
+            pair.last <= 0 ||
+            pair.first > pair.last ||
+            pair.last > 4294967295) {
+          throw const FormatException('age');
+        }
+        final metadata = d['metadata'] ??= <String, dynamic>{};
+        metadata[key] = {
+          'updated': DateTime.parse(
+            now,
+          ).subtract(Duration(seconds: pair.first)).toIso8601String(),
+          'source': 'ble',
+          'ttl': pair.last,
+          'fresh': true,
+        };
+      }
+    }
     d['capabilities'] = d.keys.toList();
     return VehicleState(d);
   }

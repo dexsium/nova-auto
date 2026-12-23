@@ -12,6 +12,7 @@ import {
   check,
   validId,
   claim,
+  revoke,
   now,
   rows,
   one,
@@ -21,6 +22,15 @@ import {
   purge,
 } from './store.mjs'
 import { alert, enabled, flush } from './push.mjs'
+
+import {
+  zones,
+  editZone,
+  geofence,
+  history,
+  invalidate,
+  track,
+} from './journeys.mjs'
 
 const schema = JSON.parse(
   readFileSync(
@@ -75,6 +85,7 @@ function ingest(id, kind, b) {
       const last = rows(id, kind, 1)[0]
       if (last && Date.parse(last.timestamp) >= Date.parse(b.timestamp))
         return true
+      geofence(id, b)
       if (last) {
         for (const [field, k] of [
           ['alarmState', 'alarm'],
@@ -143,6 +154,7 @@ function ingest(id, kind, b) {
       if (!geo(b)) return false
       if (b.trip === undefined) return iso(b.timestamp)
       if (!int(b.trip) || !iso(b.time)) return false
+      invalidate(id, b.trip)
       save(id, kind, b.trip + ':' + b.time, {
         trip: b.trip,
         time: b.time,
@@ -184,6 +196,7 @@ function ingest(id, kind, b) {
         !iso(b.end) ||
         b.end < b.start ||
         !int(b.seconds) ||
+        (b.litres != null && (!Number.isFinite(b.litres) || b.litres < 0)) ||
         ![b.km, b.avg, b.peak, b.stopped].every(
           (v) => Number.isFinite(v) && v >= 0,
         )
@@ -198,6 +211,7 @@ function ingest(id, kind, b) {
         avg: b.avg,
         peak: b.peak,
         stopped: b.stopped,
+        litres: b.litres ?? null,
       })
       break
     case 'responses':
@@ -300,7 +314,7 @@ async function request(req, res) {
   if (req.url === '/health' && !post)
     return reply(res, 200, {
       service: 'Nova Auto',
-      version: '0.2.0',
+      version: '0.3.0',
       online: true,
     })
   const file =
@@ -340,7 +354,7 @@ async function request(req, res) {
     return auth ? reply(res, 201, auth) : reply(res, 403)
   }
   const route =
-    /^\/v1\/devices\/(nova-[a-f0-9]{12})\/(register|sync|events|push|status|trips\/\d{1,10})$/.exec(
+    /^\/v1\/devices\/(nova-[a-f0-9]{12})\/(register|sync|events|push|status|zones|revoke|history|track|trips\/\d{1,10})$/.exec(
       req.url,
     )
   if (!route) return reply(res, 404)
@@ -368,6 +382,32 @@ async function request(req, res) {
     )
     return reply(res, 200, { id, registered: true })
   }
+  if (op === 'zones' && post) {
+    if (!editZone(id, body)) return reply(res, 400)
+    return reply(res, 200, { zones: zones(id) })
+  }
+  if (op === 'revoke' && post) {
+    if (body.confirm !== id) return reply(res, 400)
+    revoke(id)
+    broker.clients[id]?.close()
+    return reply(res, 200, { revoked: id })
+  }
+  if (op === 'history' && post) {
+    if (!int(body.before) || body.before < 1) return reply(res, 400)
+    return reply(res, 200, history(id, body.before))
+  }
+  if (op === 'track' && post) {
+    if (
+      !int(body.trip) ||
+      !iso(body.start) ||
+      !iso(body.end) ||
+      body.start > body.end
+    )
+      return reply(res, 400)
+    return reply(res, 200, {
+      points: track(id, body.trip, body.start, body.end),
+    })
+  }
   if (op === 'sync' && !post) {
     const telemetry = rows(id, 'telemetry', 1)[0] ?? null
     const online = !!(
@@ -384,7 +424,14 @@ async function request(req, res) {
       telemetry,
       health: rows(id, 'health', 1)[0] ?? null,
       events: rows(id, 'events', 48),
-      trips: rows(id, 'trips', 100),
+      ...history(id),
+      zones: zones(id),
+      session: {
+        registered: u.registered,
+        board: u.board,
+        version: u.version,
+        push: !!u.token,
+      },
       command: via(id) ?? null,
       pushAvailable: enabled,
     })
@@ -414,12 +461,7 @@ async function request(req, res) {
     return reply(res, 200, { events: rows(id, 'events', 500) })
   if (op.startsWith('trips/') && !post) {
     const trip = Number(op.slice(6))
-    const points = db
-      .prepare(
-        "SELECT body FROM records WHERE unit=? AND kind='location' AND json_extract(body,'$.trip')=? ORDER BY json_extract(body,'$.time') LIMIT 10000",
-      )
-      .all(id, trip)
-    return reply(res, 200, { points: points.map((p) => JSON.parse(p.body)) })
+    return reply(res, 200, { points: track(id, trip) })
   }
   if (op === 'status' && post) {
     if (!u.active || now() - (via(id)?.sent || 0) < 10) return reply(res, 409)

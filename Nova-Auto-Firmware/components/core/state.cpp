@@ -66,15 +66,23 @@ void VehicleState::set(Field k, const string &v, Source s, unsigned ttl) {
 string VehicleState::compact() {
   string o = "{\"v\":1,\"id\":" + fields[deviceId].value() +
              ",\"seq\":" + std::to_string(++seq) +
-             ",\"firmware\":" + quote(simulation ? "SIM-0.2.0" : version) +
+             ",\"firmware\":" + quote(simulation ? "SIM-0.3.0" : version) +
              ",\"uptime\":" + std::to_string(now) +
              ",\"simulation\":" + (simulation ? "true" : "false");
+  // Keep the measurements ahead of optional timing information in BLE.
+  string ages;
   auto add = [&](Field f, const char *key) {
     if (!has(f))
       return;
     auto kv = "," + quote(key) + ":" + fields[f].value();
-    if (o.size() + kv.size() < 512)
-      o += kv;
+    if (o.size() + kv.size() >= 512)
+      return;
+    o += kv;
+    if (fields[f].kind == Number && fields[f].ttl && f != latitude &&
+        f != longitude && f != lastFixAge)
+      ages += (ages.empty() ? "" : ",") + quote(key) + ":[" +
+              std::to_string(now - fields[f].at) + "," +
+              std::to_string(fields[f].ttl) + "]";
   };
   if (has(latitude) && has(longitude) && equals(gpsFix, true)) {
     add(latitude, "lat");
@@ -113,6 +121,16 @@ string VehicleState::compact() {
   add(hood, "hood");
   add(parkingBrake, "brake");
   add(headlights, "lights");
+  // Include only complete pairs. Omitting a pair means packet time only.
+  while (!ages.empty() && o.size() + ages.size() + 11 > 512) {
+    auto pos = ages.rfind("],");
+    if (pos == string::npos)
+      ages.clear();
+    else
+      ages.resize(pos + 1);
+  }
+  if (!ages.empty())
+    o += ",\"ages\":{" + ages + "}";
   return o + "}";
 }
 string VehicleState::details(Field k) const {
@@ -127,6 +145,27 @@ string VehicleState::details(Field k) const {
          ",\"ttl\":" + std::to_string(r.ttl) +
          ",\"received\":" + (r.utc ? quote(iso(r.utc)) : "null") + ",\"age\":" +
          (r.kind == Missing ? "null" : std::to_string(now - r.at)) + "}";
+}
+string VehicleState::telemetry() const {
+  // The full diagnostic schema includes missing data. Keep MQTT compact and
+  // leave space in the outbox for health and events even on classic ESP32.
+  string o = json();
+  o.pop_back();
+  o += ",\"metadata\":{";
+  bool first = true;
+  for (int i = 0; i < Count; ++i) {
+    const auto f = Field(i);
+    if (!has(f) || !fields[i].ttl)
+      continue;
+    const auto item = quote(names[i]) + ":" + details(f);
+    if (o.size() + item.size() + 3 > 6656)
+      break;
+    if (!first)
+      o += ",";
+    o += item;
+    first = false;
+  }
+  return o + "}}";
 }
 string VehicleState::json(bool metadata) const {
   string o = "{\"schemaVersion\":1,\"simulation\":";

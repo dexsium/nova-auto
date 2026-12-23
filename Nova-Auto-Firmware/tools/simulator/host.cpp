@@ -53,6 +53,8 @@ int main(int argc, char **argv) {
                 << ",\"status\":" << quote(resultName[r]) << "}" << std::endl;
     } else if (op == "ble")
       std::cout << m.v.compact() << std::endl;
+    else if (op == "telemetry")
+      std::cout << m.v.telemetry() << std::endl;
     else if (op == "event") {
       auto &r = m.history.events;
       std::cout << (r.used ? r.at(r.used - 1).json() : "{}") << std::endl;

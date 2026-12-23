@@ -1,4 +1,6 @@
 import 'common.dart';
+import 'access.dart';
+import 'places.dart';
 import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import 'package:geolocator/geolocator.dart';
@@ -303,21 +305,35 @@ class Settings extends ConsumerWidget {
             title: const Text('Разрешения устройства'),
             onTap: Geolocator.openAppSettings,
           ),
+          if (!c.isDemo)
+            ListTile(
+              title: Text('Геозоны · ${c.zones.length}'),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(builder: (_) => const ZonesPage()),
+              ),
+            ),
           for (final s in events) toggle(s, s, fallback: true),
         ]),
         group('Безопасность', CupertinoIcons.lock, [
-          if (c.isDemo)
-            SwitchListTile(
-              title: const Text('Биометрия для команд'),
-              value: d['bio'] ?? false,
-              onChanged: (_) async {
-                if (await biometric()) {
-                  c.set('bio', d['bio'] != true);
-                } else if (context.mounted) {
-                  message(context, 'Биометрия не подтверждена');
-                }
-              },
+          SwitchListTile(
+            title: Text(
+              c.isDemo ? 'Биометрия для команд' : 'Face ID или Touch ID',
             ),
+            subtitle: c.isDemo
+                ? null
+                : const Text(
+                    'Подтверждать изменение настроек модуля, геозон и обновление прошивки',
+                  ),
+            value: d['bio'] ?? false,
+            onChanged: (_) async {
+              if (await biometric()) {
+                c.set('bio', d['bio'] != true);
+              } else if (context.mounted) {
+                message(context, 'Биометрия не подтверждена');
+              }
+            },
+          ),
           ListTile(
             title: Text(d['pin'] == true ? 'Отключить PIN' : 'Установить PIN'),
             subtitle: const Text('Блокировка при запуске и сворачивании'),
@@ -343,13 +359,32 @@ class Settings extends ConsumerWidget {
               }
             },
           ),
-          const ListTile(
-            subtitle: Text('Только это устройство • удалённых сессий нет'),
-          ),
+          if (!c.isDemo)
+            ListTile(
+              title: const Text('Устройства и доступ'),
+              subtitle: Text(
+                c.cloud == null
+                    ? 'Сервер не привязан'
+                    : 'Этот iPhone и ${c.cloud!.id}',
+              ),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(builder: (_) => const AccessPage()),
+              ),
+            ),
         ]),
         group('Дополнительно', Icons.info_outline, [
           number('price', 'Стоимость литра, ₽', 0, 999, fraction: true),
-          const ListTile(title: Text('Nova Auto 1.0.0 • км, л, °C')),
+          const ListTile(
+            title: Text('Единицы измерения'),
+            subtitle: Text(
+              'Цена топлива и калибровка модуля задаются в литрах и °C.',
+            ),
+          ),
+          toggle('miles', 'Мили вместо километров'),
+          toggle('fahrenheit', 'Температура в °F'),
+          toggle('gallons', 'Галлоны США вместо литров'),
+          const ListTile(title: Text('Nova Auto 1.0.0')),
           ListTile(
             title: const Text('Скопировать журнал диагностики'),
             onTap: () {

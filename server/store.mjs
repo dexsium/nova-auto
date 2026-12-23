@@ -18,6 +18,9 @@ CREATE TABLE IF NOT EXISTS records(id INTEGER PRIMARY KEY,unit TEXT REFERENCES u
  kind TEXT NOT NULL,uid TEXT NOT NULL,received INTEGER NOT NULL,body TEXT NOT NULL,UNIQUE(unit,kind,uid));
 CREATE INDEX IF NOT EXISTS expiry ON records(received);
 CREATE INDEX IF NOT EXISTS feed ON records(unit,kind,received);
+CREATE INDEX IF NOT EXISTS route ON records(unit,json_extract(body,'$.trip'),json_extract(body,'$.time')) WHERE kind='location';
+CREATE TABLE IF NOT EXISTS zones(id INTEGER PRIMARY KEY AUTOINCREMENT,unit TEXT REFERENCES units ON DELETE CASCADE,
+ name TEXT NOT NULL,lat REAL NOT NULL,lon REAL NOT NULL,radius INTEGER NOT NULL,inside INTEGER,stamp INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS pending(id TEXT PRIMARY KEY,unit TEXT REFERENCES units ON DELETE CASCADE,
  sent INTEGER NOT NULL,status TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS alerts(id INTEGER PRIMARY KEY,unit TEXT REFERENCES units ON DELETE CASCADE,
@@ -77,6 +80,22 @@ export function claim(id, code) {
     run('DELETE FROM invites WHERE code=?', ticket.code)
     db.exec('COMMIT')
     return { id, owner, device }
+  } catch (e) {
+    db.exec('ROLLBACK')
+    throw e
+  }
+}
+export function revoke(id) {
+  db.exec('BEGIN IMMEDIATE')
+  try {
+    run('DELETE FROM invites WHERE device=?', id)
+    run('DELETE FROM alerts WHERE unit=?', id)
+    run('DELETE FROM pending WHERE unit=?', id)
+    run(
+      "UPDATE units SET owner='',secret='',active=0,registered=NULL,token=NULL,muted=NULL WHERE id=?",
+      id,
+    )
+    db.exec('COMMIT')
   } catch (e) {
     db.exec('ROLLBACK')
     throw e

@@ -42,7 +42,7 @@ class Handler(BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(page)
             return
-        if self.path not in ('/state','/details','/ble','/event'):return self.reply(404,{})
+        if self.path not in ('/state','/telemetry','/details','/ble','/event'):return self.reply(404,{})
         self.reply(200,ask(self.path[1:]))
     def do_POST(self):
         if not secrets.compare_digest(self.headers.get('Authorization',''),'Bearer '+token):return self.reply(403,{})
@@ -74,7 +74,7 @@ def bridge():
     cl.connect_async('127.0.0.1',18884,30)
     cl.loop_start()
     while proc.poll() is None:
-        state=ask('state')
+        state=ask('telemetry')
         if state['isOnline']:cl.publish(base+'telemetry',json.dumps(state),1)
         time.sleep(2)
 if __name__=='__main__':

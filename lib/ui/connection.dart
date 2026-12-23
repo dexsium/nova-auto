@@ -200,6 +200,14 @@ class _ConnectionPageState extends ConsumerState<ConnectionPage> {
                         );
                         if (yes == true && context.mounted) {
                           try {
+                            final id = c.moduleId;
+                            if (c.d['bio'] == true && !await biometric()) {
+                              if (context.mounted) {
+                                message(context, 'Биометрия не подтверждена.');
+                              }
+                              return;
+                            }
+                            if (!context.mounted || id != c.moduleId) return;
                             await c.forget();
                           } catch (_) {
                             if (context.mounted) {

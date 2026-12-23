@@ -247,7 +247,7 @@ void cloud(void *) {
       {
         Guard g(sys.guard);
         next = seconds() + sys.power.publish;
-        payload = sys.v.json();
+        payload = sys.v.telemetry();
         if (sys.v.equals(gpsFix, true) && sys.v.has(latitude) &&
             sys.v.has(longitude))
           pos = "{\"timestamp\":" + sys.v[timestamp].value() +

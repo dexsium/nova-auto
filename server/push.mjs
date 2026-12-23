@@ -8,6 +8,8 @@ const key = env.APNS_KEY_FILE
   : null
 export const enabled = !!(key && env.APNS_TEAM && env.APNS_KID)
 const messages = {
+  zone_enter: 'Автомобиль въехал в геозону',
+  zone_exit: 'Автомобиль выехал из геозоны',
   impact: 'Обнаружен удар',
   tilt: 'Изменился наклон автомобиля',
   motion: 'Обнаружено движение',
