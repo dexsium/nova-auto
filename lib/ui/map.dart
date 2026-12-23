@@ -348,6 +348,83 @@ class _TripsState extends ConsumerState<Trips> {
   Widget build(BuildContext context) {
     final c = ref.watch(provider), d = c.d;
     if (!c.isDemo) {
+      final rows = (d['trips'] as List).whereType<Json>().toList()
+        ..sort((a, b) => b['start'].compareTo(a['start']));
+      if (rows.isNotEmpty) {
+        return RefreshIndicator(
+          onRefresh: c.sync,
+          child: ListView.builder(
+            physics: const AlwaysScrollableScrollPhysics(),
+            padding: const EdgeInsets.all(14),
+            itemCount: rows.length,
+            itemBuilder: (context, index) {
+              final row = rows[index];
+              final title = stamp(
+                DateTime.parse(row['start']).toLocal().toIso8601String(),
+              );
+              return Padding(
+                padding: const EdgeInsets.only(bottom: 10),
+                child: panel(
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: const Icon(Icons.route_outlined, color: cyan),
+                    title: Text(title),
+                    subtitle: Text(
+                      [
+                        '${decimal(row['km'])} км',
+                        '${(row['seconds'] / 60).round()} мин',
+                        'Средняя скорость ${decimal(row['avg'])} км/ч',
+                        'Максимум ${decimal(row['peak'])} км/ч',
+                      ].join(' · '),
+                    ),
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: () async {
+                      final link = c.cloud;
+                      if (link == null) {
+                        message(
+                          context,
+                          'Подключите сервер для загрузки маршрута.',
+                        );
+                        return;
+                      }
+                      try {
+                        final points = await link.route(row);
+                        if (!context.mounted || link != c.cloud) return;
+                        if (points.length < 2) {
+                          message(
+                            context,
+                            'Для маршрута пока недостаточно координат.',
+                          );
+                          return;
+                        }
+                        Navigator.of(context).push(
+                          MaterialPageRoute(
+                            builder: (_) => Scaffold(
+                              appBar: AppBar(title: Text(title)),
+                              body: _PositionMap(
+                                position: points.first,
+                                route: points,
+                                updated: DateTime.parse(row['end']),
+                              ),
+                            ),
+                          ),
+                        );
+                      } catch (_) {
+                        if (context.mounted) {
+                          message(
+                            context,
+                            'Не удалось загрузить маршрут. Проверьте подключение.',
+                          );
+                        }
+                      }
+                    },
+                  ),
+                ),
+              );
+            },
+          ),
+        );
+      }
       return Padding(
         padding: const EdgeInsets.all(12),
         child: Align(
@@ -357,7 +434,7 @@ class _TripsState extends ConsumerState<Trips> {
               leading: Icon(Icons.route_outlined, color: cyan),
               title: Text('Нет истории поездок'),
               subtitle: Text(
-                'В режиме устройства доступны текущие показания. История поездок из симулятора хранится отдельно.',
+                'После привязки сервера здесь появятся завершённые поездки с GPS вашего модуля.',
               ),
             ),
           ),

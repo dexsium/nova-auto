@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'dart:convert';
 import 'package:auto/data/ble.dart';
 import 'package:auto/data/session.dart';
@@ -50,6 +51,7 @@ class FakeRadio implements ModuleRadio {
 }
 
 void main() {
+  setUp(() => FlutterSecureStorage.setMockInitialValues({}));
   test('Only validated sensor data can enter device state', () {
     final v = NovaPacket.decode(
       packet({

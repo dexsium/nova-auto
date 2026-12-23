@@ -1,4 +1,5 @@
 import 'common.dart';
+import 'module.dart';
 import '../data/session.dart';
 import 'package:geolocator/geolocator.dart';
 
@@ -31,7 +32,7 @@ class _ConnectionPageState extends ConsumerState<ConnectionPage> {
     final paired = c.savedAddress;
     final devices = session.devices.values.toList()
       ..sort((a, b) => (b.rssi ?? -120).compareTo(a.rssi ?? -120));
-    final live = c.v.online && !c.isDemo;
+    final live = c.nearby;
     Future<void> search() async {
       if (c.isDemo) await c.switchMode(false);
       if (!mounted || c.isDemo) return;
@@ -156,6 +157,24 @@ class _ConnectionPageState extends ConsumerState<ConnectionPage> {
                   onTap: () => c.connect(p),
                 ),
             if (paired != null && !c.isDemo)
+              ListTile(
+                leading: const Icon(Icons.memory, color: cyan),
+                title: const Text('Настройки модуля'),
+                subtitle: Text(
+                  c.simulatedBoard
+                      ? 'Стенд · только чтение'
+                      : c.viaCloud && c.v.online
+                      ? 'Сервер подключён'
+                      : 'Сервер, SIM, датчики и прошивка',
+                ),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: busy
+                    ? null
+                    : () => Navigator.of(context).push(
+                        MaterialPageRoute(builder: (_) => const ModulePage()),
+                      ),
+              ),
+            if (paired != null && !c.isDemo)
               TextButton(
                 onPressed: busy
                     ? null
@@ -165,7 +184,7 @@ class _ConnectionPageState extends ConsumerState<ConnectionPage> {
                           builder: (ctx) => AlertDialog(
                             title: const Text('Забыть модуль?'),
                             content: const Text(
-                              'Локальные показания и журнал этого модуля будут удалены. Системное сопряжение Bluetooth останется.',
+                              'Локальные показания и журнал этого модуля будут удалены. Ключи на телефоне будут удалены. Для повторной привязки потребуется помощь администратора сервера. Системное сопряжение Bluetooth останется.',
                             ),
                             actions: [
                               TextButton(
@@ -179,7 +198,18 @@ class _ConnectionPageState extends ConsumerState<ConnectionPage> {
                             ],
                           ),
                         );
-                        if (yes == true && context.mounted) await c.forget();
+                        if (yes == true && context.mounted) {
+                          try {
+                            await c.forget();
+                          } catch (_) {
+                            if (context.mounted) {
+                              message(
+                                context,
+                                'Не удалось отключить уведомления или удалить ключи. Проверьте связь с сервером.',
+                              );
+                            }
+                          }
+                        }
                       },
                 child: const Text(
                   'Забыть модуль',
@@ -193,12 +223,12 @@ class _ConnectionPageState extends ConsumerState<ConnectionPage> {
             ),
             const SizedBox(height: 6),
             const Text(
-              '1. Установите прошивку Nova Auto BLE Probe на ESP32 по USB.\n2. Разрешите Bluetooth и выберите свою плату из списка.\n3. Введите код сопряжения из последовательного монитора USB.',
+              '1. Установите прошивку Nova Auto на чистую ESP32-S3 N16R8 по USB–UART. Введите pair в мониторе 115200.\n2. Разрешите Bluetooth и выберите свою плату из списка.\n3. Введите код сопряжения из последовательного монитора USB.',
               style: TextStyle(color: muted, height: 1.55),
             ),
             const SizedBox(height: 12),
             const Text(
-              'Версия 1 читает данные поблизости. Для управления охраной и прогревом нужен совместимый модуль с проверенными блокировками.',
+              'В настройках модуля можно подключить сервер и задать APN оператора. Для управления охраной и прогревом нужен совместимый модуль с проверенными блокировками.',
             ),
             const SizedBox(height: 18),
             const Divider(),

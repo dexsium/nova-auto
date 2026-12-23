@@ -6,6 +6,7 @@ import 'data/services.dart';
 import 'data/mock.dart';
 import 'data/ble.dart';
 import 'data/session.dart';
+import 'data/cloud.dart';
 import 'domain/vehicle.dart';
 export 'domain/vehicle.dart';
 
@@ -21,10 +22,243 @@ class VehicleStateController extends ChangeNotifier {
   Json get d => isDemo ? _demo : _device;
   String get badge => isDemo
       ? 'ДЕМО'
+      : d['simulation'] == true
+      ? 'СТЕНД'
       : v.online
-      ? 'BLE'
+      ? (viaCloud ? 'СЕРВЕР' : 'BLE')
       : 'МОДУЛЬ';
   late final ModuleSession session;
+  NovaCloud? cloud;
+  Json? remote;
+  String? cloudError;
+  bool get viaCloud => !isDemo && d['transport'] == 'cloud';
+  bool get nearby => !isDemo && session.phase == LinkPhase.active;
+  bool get simulatedBoard => !isDemo && d['simulation'] == true;
+  bool get pushEnabled => _device['push'] == true;
+  int _epoch = 0;
+  bool _closed = false;
+  bool _syncing = false;
+  Timer? _retry;
+  Timer? _preferences;
+  bool get reconnect => _device['reconnect'] == true;
+  void autoConnect(bool value) {
+    _device['reconnect'] = value;
+    _retry?.cancel();
+    if (value) _reconnect();
+    save();
+  }
+
+  void _reconnect() {
+    if (_closed || isDemo || !reconnect || savedAddress == null || nearby) {
+      return;
+    }
+    _retry?.cancel();
+    _retry = Timer(const Duration(seconds: 6), () async {
+      for (final delay in [0, 12, 30]) {
+        final id = _epoch;
+        if (delay != 0) await Future<void>.delayed(Duration(seconds: delay));
+        if (id != _epoch ||
+            _closed ||
+            isDemo ||
+            !reconnect ||
+            savedAddress == null ||
+            session.phase != LinkPhase.idle) {
+          return;
+        }
+        await connect((
+          address: savedAddress!,
+          name: _device['moduleName'] ?? 'Nova Auto',
+          rssi: null,
+        ));
+        if (nearby ||
+            session.error == null ||
+            session.error!.contains('Идентификатор')) {
+          return;
+        }
+      }
+    });
+  }
+
+  Future<void> _restoreCloud() async {
+    final epoch = _epoch, id = moduleId;
+    if (id == null || isDemo || simulatedBoard || _closed) return;
+    try {
+      final saved = await NovaCloud.load(id);
+      if (epoch != _epoch || _closed || saved == null || cloud != null) return;
+      cloud = saved;
+      _pollServer();
+      if (pushEnabled) unawaited(_updatePush());
+    } catch (_) {
+      if (epoch == _epoch && !_closed) {
+        cloudError = 'Не удалось прочитать связку ключей.';
+        notifyListeners();
+      }
+    }
+  }
+
+  Future<void> activate(String host, String code) async {
+    final id = moduleId, epoch = _epoch;
+    if (id == null || !nearby || simulatedBoard) {
+      throw const LinkError('Подключите реальный модуль по Bluetooth.');
+    }
+    final link = await NovaCloud.activate(id, host, code);
+    if (_closed || epoch != _epoch || moduleId != id) return;
+    cloud = link;
+    _pollServer();
+    await link.provision(writeAttribute);
+  }
+
+  void _pollServer() {
+    timer?.cancel();
+    timer = Timer.periodic(
+      const Duration(seconds: 20),
+      (_) => unawaited(sync()),
+    );
+    unawaited(sync());
+  }
+
+  Future<void> sync() async {
+    final link = cloud, epoch = _epoch;
+    if (link == null || _closed || _syncing || isDemo || simulatedBoard) return;
+    _syncing = true;
+    try {
+      final data = await link.sync();
+      if (_closed ||
+          epoch != _epoch ||
+          cloud != link ||
+          simulatedBoard ||
+          moduleId != link.id) {
+        return;
+      }
+      final frame = cloudFrame(link.id, data);
+      final trips = (data['trips'] as List)
+          .whereType<Json>()
+          .where(
+            (e) =>
+                e['trip'] is int &&
+                e['km'] is num &&
+                e['seconds'] is num &&
+                e['start'] is String &&
+                DateTime.tryParse(e['start']) != null,
+          )
+          .toList();
+      final logs = _device['logs'] as List;
+      for (final e
+          in (data['events'] as List).whereType<Json>().toList().reversed) {
+        final key = [
+          e['received'],
+          e['id'],
+          e['code'],
+          e['timestamp'],
+        ].join('/');
+        if (logs.any((l) => l['remote'] == key)) continue;
+        final when =
+            DateTime.tryParse(e['timestamp'] ?? '') ??
+            DateTime.fromMillisecondsSinceEpoch(e['received'] * 1000);
+        logs.insert(0, {
+          'type': alerts[e['code']] ?? -1,
+          'remote': key,
+          'read': false,
+          'time': when.toLocal().toIso8601String(),
+          'text': [
+            e['component'],
+            e['code'],
+            e['result'],
+          ].whereType<String>().join(' · '),
+        });
+      }
+      if (logs.length > 500) logs.length = 500;
+      _device['trips'] = trips;
+      remote = data;
+      cloudError = null;
+      if (!nearby) {
+        final last = v.lastUpdated;
+        if (frame != null &&
+            (viaCloud || last == null || !frame.lastUpdated!.isBefore(last))) {
+          _device = {..._preserved(), ...frame.data};
+        } else {
+          _device['online'] = false;
+        }
+      }
+      save();
+    } catch (e) {
+      if (!_closed && epoch == _epoch) {
+        cloudError = e is LinkError
+            ? e.text
+            : 'Нет актуального ответа сервера.';
+        if (viaCloud) _device['online'] = false;
+        notifyListeners();
+      }
+    } finally {
+      _syncing = false;
+    }
+  }
+
+  Json _preserved() => {
+    ..._newDevice(_device),
+    for (final k in [
+      'logs',
+      'trips',
+      'history',
+      'address',
+      'moduleName',
+      'moduleId',
+      'push',
+      'reconnect',
+    ])
+      if (_device.containsKey(k)) k: _device[k],
+  };
+  ModuleMaintenance get _radio {
+    final radio = session.radio;
+    if (!nearby || radio is! ModuleMaintenance) {
+      throw const LinkError('Подключите модуль по Bluetooth.');
+    }
+    return radio as ModuleMaintenance;
+  }
+
+  Future<List<int>> readAttribute(int n) =>
+      _radio.readAttribute(savedAddress!, n);
+  Future<void> writeAttribute(int n, List<int> bytes) async {
+    if (simulatedBoard || !nearby) {
+      throw const LinkError('Требуется подключение к реальному модулю.');
+    }
+    await _radio.writeAttribute(savedAddress!, n, bytes);
+  }
+
+  Future<void> setPush(bool enabled) async {
+    final link = cloud;
+    if (link == null || isDemo) throw const LinkError('Подключите сервер.');
+    if (enabled && await notifications?.request() != true) {
+      throw const LinkError('Разрешите уведомления в iOS.');
+    }
+    await link.push(enabled, _device);
+    if (_closed || link != cloud) return;
+    _device['push'] = enabled;
+    save();
+  }
+
+  Future<void> _updatePush() async {
+    try {
+      await setPush(true);
+    } catch (_) {
+      if (!_closed && !isDemo) {
+        cloudError = 'Проверьте разрешения iOS и настройку APNs.';
+        notifyListeners();
+      }
+    }
+  }
+
+  void _stop() {
+    _epoch++;
+    timer?.cancel();
+    timer = null;
+    _retry?.cancel();
+    _preferences?.cancel();
+    cloud = null;
+    remote = null;
+    cloudError = null;
+  }
+
   String? get savedAddress => _device['address'];
   String? get moduleId => _device['moduleId'];
   bool get canControl => isDemo && v.online;
@@ -117,7 +351,11 @@ class VehicleStateController extends ChangeNotifier {
     _demo['updated'] ??= DateTime.now().toIso8601String();
   }
   void start() {
-    if (!isDemo) return;
+    if (!isDemo) {
+      _reconnect();
+      unawaited(_restoreCloud());
+      return;
+    }
     mock.tick(DateTime.now());
     timer = Timer.periodic(
       const Duration(seconds: 1),
@@ -127,7 +365,8 @@ class VehicleStateController extends ChangeNotifier {
 
   @override
   void dispose() {
-    timer?.cancel();
+    _closed = true;
+    _stop();
     session.dispose();
     super.dispose();
   }
@@ -161,7 +400,7 @@ class VehicleStateController extends ChangeNotifier {
     save();
   }
 
-  LatLng get point => LatLng(d['lat'], d['lon']);
+  LatLng get point => LatLng(d['lat'].toDouble(), d['lon'].toDouble());
   LatLng? get zone =>
       d['zoneLat'] == null ? null : LatLng(d['zoneLat'], d['zoneLon']);
   bool get within => zone != null && const Distance()(point, zone!) <= 500;
@@ -173,6 +412,13 @@ class VehicleStateController extends ChangeNotifier {
       _device[key] = value;
     }
     d[key] = value;
+    if (!isDemo && pushEnabled && events.contains(key)) {
+      _preferences?.cancel();
+      _preferences = Timer(
+        const Duration(seconds: 1),
+        () => unawaited(_updatePush()),
+      );
+    }
     if (['lat', 'lon'].contains(key) && was != within) {
       log(16, within ? 'Въезд в геозону' : 'Выезд из геозоны');
     }
@@ -235,14 +481,15 @@ class VehicleStateController extends ChangeNotifier {
     final wasOnline = v.online;
     final previous = _device;
     _device = {
-      ..._newDevice(previous),
-      'logs': previous['logs'],
-      'history': previous['history'],
+      ..._preserved(),
       'address': p.address,
       'moduleName': p.name,
       'moduleId': state.vehicleId,
       ...state.data,
     };
+    if (!simulatedBoard && cloud == null && previous['moduleId'] == null) {
+      unawaited(_restoreCloud());
+    }
     if (!wasOnline) {
       log(14, 'Подключён модуль ${state.vehicleId}');
     } else {
@@ -272,21 +519,30 @@ class VehicleStateController extends ChangeNotifier {
     if (isDemo) return;
     _device['online'] = false;
     log(13, 'Соединение с модулем завершено');
+    if (session.error != null) _reconnect();
+    unawaited(sync());
   }
 
   Future<void> switchMode(bool demo) async {
     if (pending != null || isDemo == demo || session.busy) return;
-    timer?.cancel();
+    _stop();
     if (!isDemo) await session.close();
+    _device['online'] = false;
     session.devices.clear();
     session.error = null;
     _isDemo = demo;
-    if (demo) start();
+    start();
     save();
   }
 
   Future<void> forget() async {
     if (isDemo || session.busy) return;
+    final id = moduleId;
+    if (pushEnabled) await setPush(false);
+    if (id != null && RegExp(r'^nova-[0-9a-f]{12}$').hasMatch(id)) {
+      await NovaCloud.forget(id);
+    }
+    _stop();
     await session.close();
     session.devices.clear();
     _device = _newDevice(_device);
@@ -305,6 +561,8 @@ class VehicleStateController extends ChangeNotifier {
   void resume() {
     if (isDemo) {
       mock.tick(DateTime.now());
+    } else if (viaCloud) {
+      unawaited(sync());
     } else if (v.online &&
         DateTime.now().difference(v.lastUpdated!).inSeconds >= 10) {
       unawaited(session.close(reason: 'Данные устарели. Подключитесь снова.'));

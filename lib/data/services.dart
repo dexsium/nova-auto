@@ -2,8 +2,6 @@ import 'dart:convert';
 import 'dart:io';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:sqflite/sqflite.dart';
-import 'package:dio/dio.dart';
-import 'package:web_socket_channel/web_socket_channel.dart';
 import '../domain/vehicle.dart';
 
 class VehicleRepository {
@@ -80,20 +78,6 @@ class NotificationService {
 abstract interface class VehicleTransport {
   Future<VehicleState> read();
   Future<void> execute(Command command);
-}
-
-class CloudVehicleTransport implements VehicleTransport {
-  final Dio client;
-  final WebSocketChannel channel;
-  CloudVehicleTransport(this.client, this.channel);
-  Stream<VehicleState> get updates =>
-      channel.stream.map((s) => VehicleState(jsonDecode(s)));
-  @override
-  Future<VehicleState> read() async =>
-      VehicleState((await client.get<Json>('/vehicle')).data!);
-  @override
-  Future<void> execute(Command command) async =>
-      throw UnsupportedError('Физические команды отключены');
 }
 
 class ConnectionManager {

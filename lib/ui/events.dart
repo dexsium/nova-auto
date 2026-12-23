@@ -52,6 +52,17 @@ class Diagnostics extends ConsumerWidget {
               },
             },
           ),
+          if (!c.isDemo)
+            (
+              'Датчики модуля',
+              {
+                'Влажность': metric(d['humidity'], '%'),
+                'Давление': metric(d['pressure'], 'гПа'),
+                'Резервная батарея': metric(d['backup'], 'В'),
+                'Сигнал модема': metric(d['dbm'], 'дБм'),
+                'Возраст фиксации GPS': metric(d['gpsAge'], 'с'),
+              },
+            ),
           (
             'Аккумулятор',
             {
@@ -215,7 +226,9 @@ class _EventsPageState extends ConsumerState<EventsPage> {
                     ? amber
                     : cyan,
               ),
-              title: Text(events[e['type']]),
+              title: Text(
+                e['type'] == -1 ? 'Журнал модуля' : events[e['type']],
+              ),
               subtitle: Text(e['text']),
               trailing: Text(e['time'].substring(11, 16)),
               onTap: () {

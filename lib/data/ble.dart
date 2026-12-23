@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:typed_data';
 import 'package:universal_ble/universal_ble.dart';
 import '../domain/vehicle.dart';
 import 'services.dart';
@@ -24,7 +25,39 @@ abstract interface class ModuleRadio {
   Future<void> close(String address);
 }
 
-class BluetoothRadio implements ModuleRadio {
+abstract interface class ModuleMaintenance {
+  Future<List<int>> readAttribute(String address, int index);
+  Future<void> writeAttribute(String address, int index, List<int> bytes);
+}
+
+class BluetoothRadio implements ModuleRadio, ModuleMaintenance {
+  String _attribute(int n) => novaService.replaceFirst('a100-', 'a10$n-');
+  @override
+  Future<List<int>> readAttribute(String address, int index) =>
+      UniversalBle.read(
+        address,
+        novaService,
+        _attribute(index),
+        timeout: const Duration(seconds: 8),
+      );
+  @override
+  Future<void> writeAttribute(
+    String address,
+    int index,
+    List<int> bytes,
+  ) async {
+    if ((index != 3 && index != 6) || bytes.isEmpty || bytes.length > 192) {
+      throw const FormatException();
+    }
+    await UniversalBle.write(
+      address,
+      novaService,
+      _attribute(index),
+      Uint8List.fromList(bytes),
+      timeout: const Duration(seconds: 18),
+    );
+  }
+
   @override
   Stream<Peripheral> get results => UniversalBle.scanStream
       .where((device) => device.connectable != false)
@@ -138,6 +171,11 @@ class NovaPacket {
     'lon': (-180, 180),
     'uptime': (0, 4294967295),
     'currentGear': (0, 20),
+    'gpsAge': (0, 4294967295),
+    'humidity': (0, 100),
+    'pressure': (0, 150000),
+    'backup': (0, 60),
+    'dbm': (-150, 0),
   };
   static const openings = [
     'driverDoor',
@@ -150,7 +188,10 @@ class NovaPacket {
   ];
   static VehicleState decode(List<int> bytes) {
     if (bytes.length > 512) throw const FormatException('length');
-    final raw = jsonDecode(utf8.decode(bytes));
+    return parse(jsonDecode(utf8.decode(bytes)));
+  }
+
+  static VehicleState parse(dynamic raw) {
     if (raw is! Json ||
         raw['v'] != 1 ||
         raw['id'] is! String ||
@@ -165,6 +206,12 @@ class NovaPacket {
       'seq': raw['seq'],
       'transport': 'ble',
       'online': true,
+      'simulation':
+          raw['simulation'] == true ||
+          (raw['firmware'] is String && raw['firmware'].startsWith('SIM-')),
+      if (raw['fix'] is bool) 'fix': raw['fix'],
+      if (raw['mobile'] is String && raw['mobile'].length <= 16)
+        'mobile': raw['mobile'],
       'network': 'Bluetooth',
       'seen': now,
       'updated': now,
@@ -204,6 +251,15 @@ class NovaPacket {
     }
     if (['P', 'R', 'N', 'D', '2', '1'].contains(raw['gear'])) {
       d['gear'] = raw['gear'];
+    }
+    if (d['gpsAge'] != null && d['lat'] != null) {
+      d['metadata'] = {
+        'lat': {
+          'updated': DateTime.now()
+              .subtract(Duration(seconds: (d['gpsAge'] as num).round()))
+              .toIso8601String(),
+        },
+      };
     }
     d['capabilities'] = d.keys.toList();
     return VehicleState(d);

@@ -222,8 +222,10 @@ class Dashboard extends ConsumerWidget {
                                     ),
                                   ),
                                   if (!demo && v.online)
-                                    const Icon(
-                                      Icons.bluetooth_connected,
+                                    Icon(
+                                      c.viaCloud
+                                          ? Icons.cloud_done_outlined
+                                          : Icons.bluetooth_connected,
                                       size: 16,
                                       color: cyan,
                                     ),
@@ -354,8 +356,10 @@ class Dashboard extends ConsumerWidget {
                             if (v.online) ...[
                               Row(
                                 children: [
-                                  const Icon(
-                                    Icons.bluetooth_connected,
+                                  Icon(
+                                    c.viaCloud
+                                        ? Icons.cloud_done_outlined
+                                        : Icons.bluetooth_connected,
                                     color: green,
                                   ),
                                   const SizedBox(width: 8),
@@ -371,7 +375,9 @@ class Dashboard extends ConsumerWidget {
                               ),
                               const SizedBox(height: 6),
                               Text(
-                                'Прошивка ${v.firmwareVersion ?? '—'}  •  Пакет № ${d['seq']}',
+                                c.viaCloud
+                                    ? 'Сервер  •  ${stamp(d['updated'])}'
+                                    : 'Прошивка ${v.firmwareVersion ?? '—'}  •  Пакет № ${d['seq']}',
                                 style: const TextStyle(color: muted),
                               ),
                             ] else
