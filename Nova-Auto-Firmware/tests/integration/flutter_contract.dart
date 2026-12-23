@@ -21,7 +21,16 @@ void main() {
       expect(v.vehicleId, 'NOVA-DEMO-001');
       expect(v.data['seq'], i);
       if (i == 6) expect(v.driverDoor, true);
-      if (i == 12) expect(v.latitude, isNull);
+      if (i == 12) {
+        final wire = jsonDecode(packets[2 * i - 1]);
+        expect(wire.containsKey('lat'), false);
+        expect(wire.containsKey('lon'), false);
+        expect(v.data['fix'], isNot(true));
+        expect(v.latitude, closeTo(54.9848, .00001));
+        expect(v.longitude, wire['lastLon']);
+        expect(v.data['gpsAge'], isNonNegative);
+        expect(v.reading<num>('lat').updated, isNotNull);
+      }
       if (i == 18) expect(v.cabinTemperature, isNull);
     }
   });
