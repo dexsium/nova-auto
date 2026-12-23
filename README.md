@@ -2,11 +2,11 @@
 
 Приложение на русском языке для LADA Granta 2013. Пакет iOS и Android — `com.nova.auto`. По умолчанию Nova Auto ищет оборудование только по запросу. Можно подключить ESP32 по Bluetooth или включить деморежим в настройках.
 
-## Новая прошивка ESP32
+## Nova Auto Firmware 0.2.0
 
-[Итоговый отчёт, размеры образов и архивы GitHub Actions](FIRMWARE_REPORT.md)
+Основная плата — [ESP32-S3-DevKitC-1 N16R8](Nova-Auto-Firmware/docs/S3_N16R8.md). Для неё используйте только комплект S3-N16R8. Сборки CLASSIC 16/8/4 МБ предназначены для ESP32-WROOM-32E. [Установка и первый запуск](Nova-Auto-Firmware/docs/INSTALLATION.md) · [Сопряжение BLE](Nova-Auto-Firmware/docs/BLE.md) · [Сервер и APNs](server/README_RU.md) · [Результаты 0.2.0](RELEASE_0.2.0.md) · [Архив отчёта 0.1.0](FIRMWARE_REPORT.md).
 
-Для чистой платы используйте [Nova Auto Firmware v0.1.0](Nova-Auto-Firmware/README.md). [Первая установка на Windows](Nova-Auto-Firmware/docs/INSTALLATION.md) и [привязка владельца по BLE](Nova-Auto-Firmware/docs/BLE.md). Встроенный режим DEVELOPMENT работает с доступными датчиками. Проверить сценарии без автомобиля можно в отдельном профиле SIMULATION или в Windows-симуляторе. У старой BLE Probe другая разметка Flash. Автоматического перехода с неё нет.
+После команды pair на плате используйте «Подключить модуль → Найти модуль». Затем откройте «Настройки модуля» для настройки APN, привязки сервера и проверки датчиков. Для поездок и удалённой связи нужны сервер и проверенный модем. Управление охраной и двигателем возможно только в деморежиме.
 
 ## Первое подключение старой BLE Probe
 
