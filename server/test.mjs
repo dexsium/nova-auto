@@ -4,7 +4,9 @@ import { execFileSync, spawn } from 'node:child_process'
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { once } from 'node:events'
+import { once, EventEmitter } from 'node:events'
+import { generateKeyPairSync, verify } from 'node:crypto'
+import { writeFileSync } from 'node:fs'
 import https from 'node:https'
 import mqtt from 'mqtt'
 
@@ -225,3 +227,100 @@ test(
     await call(root + 'sync', replacement.owner, null, 401)
   },
 )
+
+test('APNs request format, offline queue, retry, mute and expired device without Apple traffic', async (t) => {
+  const temp = mkdtempSync(join(tmpdir(), 'nova-apns-'))
+  const env = {
+    NOVA_DATA: temp,
+    APNS_KEY_FILE: join(temp, 'local.pem'),
+    APNS_TEAM: 'TEST_TEAM',
+    APNS_KID: 'TEST_KID',
+  }
+  const previous = Object.fromEntries(
+    Object.keys(env).map((k) => [k, process.env[k]]),
+  )
+  Object.assign(process.env, env)
+  const { privateKey, publicKey } = generateKeyPairSync('ec', {
+    namedCurve: 'prime256v1',
+  })
+  writeFileSync(
+    env.APNS_KEY_FILE,
+    privateKey.export({ type: 'pkcs8', format: 'pem' }),
+    { mode: 0o600 },
+  )
+  const { db, run, one, unit } = await import('./store.mjs')
+  t.after(() => {
+    db.close()
+    for (const [k, v] of Object.entries(previous))
+      if (v === undefined) delete process.env[k]
+      else process.env[k] = v
+    rmSync(temp, { recursive: true, force: true })
+  })
+  const { alert, flush } = await import('./push.mjs')
+  const id = 'nova-0123456789ab',
+    token = 'd'.repeat(64)
+  run(
+    'INSERT INTO units(id,owner,secret,token,muted) VALUES(?,?,?,?,?)',
+    id,
+    'unused',
+    'unused',
+    token,
+    JSON.stringify(['motion']),
+  )
+  alert(id, 'motion')
+  alert(id, 'unknown')
+  assert.equal(one('SELECT COUNT(*) AS n FROM alerts').n, 0)
+  alert(id, 'impact')
+  alert(id, 'impact')
+  assert.equal(one('SELECT COUNT(*) AS n FROM alerts').n, 1)
+  let status = 503
+  const requests = []
+  function localOnly(url) {
+    const c = new EventEmitter()
+    c.close = c.destroy = c.setTimeout = () => {}
+    c.request = (headers) => {
+      const stream = new EventEmitter()
+      stream.resume = () => {}
+      stream.end = (body) => {
+        requests.push({ url, headers, body })
+        stream.emit('response', { ':status': status })
+      }
+      return stream
+    }
+    return c
+  }
+  await flush(localOnly)
+  assert.equal(one('SELECT tries FROM alerts').tries, 1)
+  const { url, headers, body } = requests[0]
+  assert.equal(url, 'https://api.push.apple.com')
+  assert.equal(headers[':path'], '/3/device/' + token)
+  assert.equal(headers['apns-topic'], 'com.nova.auto')
+  assert.equal(headers['apns-push-type'], 'alert')
+  assert.deepEqual(JSON.parse(body), {
+    aps: {
+      alert: { title: 'Nova Auto', body: 'Обнаружен удар' },
+      sound: 'default',
+    },
+  })
+  const [h, p, s] = headers.authorization.slice('bearer '.length).split('.')
+  assert.equal(JSON.parse(Buffer.from(h, 'base64url')).kid, env.APNS_KID)
+  assert.equal(JSON.parse(Buffer.from(p, 'base64url')).iss, env.APNS_TEAM)
+  assert.equal(
+    verify(
+      'sha256',
+      Buffer.from(h + '.' + p),
+      { key: publicKey, dsaEncoding: 'ieee-p1363' },
+      Buffer.from(s, 'base64url'),
+    ),
+    true,
+  )
+  run('UPDATE alerts SET next=0')
+  status = 200
+  await flush(localOnly)
+  assert.equal(one('SELECT COUNT(*) AS n FROM alerts').n, 0)
+  status = 410
+  alert(id, 'door')
+  await flush(localOnly)
+  assert.equal(unit(id).token, null)
+  assert.equal(requests.length, 3)
+})

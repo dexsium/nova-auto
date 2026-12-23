@@ -38,6 +38,15 @@ export PATH="$base/node/bin:$PATH"
 (cd "$base/server" && npm ci --omit=dev --no-fund --no-audit --ignore-scripts)
 install -d -m 750 -g nova-auto /etc/nova-auto
 install -d -m 700 -o nova-auto -g nova-auto /var/lib/nova-auto
+if [[ -d ../releases ]]; then
+ node check-releases.mjs ../releases
+ install -d -m 750 -g nova-auto /var/lib/nova-auto/releases
+ for board in ../releases/*; do
+   target="/var/lib/nova-auto/releases/$(basename "$board")"
+   install -d -m 750 -g nova-auto "$target"
+   install -m 640 -g nova-auto "$board"/*.bin "$board"/manifest.json "$target/"
+ done
+fi
 install -m 644 nova-auto.service /etc/systemd/system/nova-auto.service
 install -m 755 refresh-cert.sh "$base/refresh-cert.sh"
 RENEWED_LINEAGE=/etc/letsencrypt/live/nova-auto "$base/refresh-cert.sh"

@@ -56,9 +56,9 @@ function bearer() {
   }
   return jwt
 }
-function send(token, code) {
+function send(token, code, open) {
   return new Promise((resolve, reject) => {
-    const client = connect('https://api.push.apple.com')
+    const client = open('https://api.push.apple.com')
     const stop = (err) => {
       client.destroy()
       reject(err)
@@ -91,7 +91,7 @@ function send(token, code) {
     )
   })
 }
-export async function flush() {
+export async function flush(open = connect) {
   if (!enabled || working) return
   working = true
   try {
@@ -104,7 +104,7 @@ export async function flush() {
     const u = unit(row.unit)
     let status = 0
     if (u?.token && !JSON.parse(u.muted || '[]').includes(row.code))
-      status = await send(u.token, row.code).catch(() => 503)
+      status = await send(u.token, row.code, open).catch(() => 503)
     if (status === 410)
       run(
         'UPDATE units SET token=NULL WHERE id=? AND token=?',
