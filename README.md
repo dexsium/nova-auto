@@ -4,6 +4,8 @@
 
 ## Новая прошивка ESP32
 
+[Итоговый отчёт, размеры образов и архивы GitHub Actions](FIRMWARE_REPORT.md)
+
 Для чистой платы используйте [Nova Auto Firmware v0.1.0](Nova-Auto-Firmware/README.md). [Первая установка на Windows](Nova-Auto-Firmware/docs/INSTALLATION.md) и [привязка владельца по BLE](Nova-Auto-Firmware/docs/BLE.md). Встроенный режим DEVELOPMENT работает с доступными датчиками. Проверить сценарии без автомобиля можно в отдельном профиле SIMULATION или в Windows-симуляторе. У старой BLE Probe другая разметка Flash. Автоматического перехода с неё нет.
 
 ## Первое подключение старой BLE Probe
