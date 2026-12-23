@@ -2,6 +2,7 @@
 #include "driver/uart.h"
 #include "esp_flash.h"
 #include "esp_heap_caps.h"
+#include "recovery.hpp"
 #include "sdkconfig.h"
 #if CONFIG_IDF_TARGET_ESP32S3
 #include "esp_psram.h"
@@ -129,15 +130,11 @@ static bool storage() {
   Record<Settings> a{}, b{};
   bool ra = readBlob(configStore, "cfgA", &a, sizeof a),
        rb = readBlob(configStore, "cfgB", &b, sizeof b);
-  if (auto cur = newest(a, b)) {
-    sys.cfg = cur->body;
+  const auto *cur = recoverSettings(a, b, sys.cfg);
+  if (cur)
     settingsGeneration = cur->generation;
-    if (!sys.cfg.migrate()) {
-      sys.cfg = {};
-      sys.log("STORAGE", "config_invalid", "WARN");
-    }
-  } else if (ra || rb)
-    sys.log("STORAGE", "config_crc", "WARN");
+  const bool configDamage =
+      (ra && !a.valid()) || (rb && !b.valid()) || cur != newest(a, b);
   if (nvs_flash_init_partition("diag") == ESP_OK &&
       nvs_open_from_partition("diag", "health", NVS_READWRITE, &diag) ==
           ESP_OK) {
@@ -174,6 +171,9 @@ static bool storage() {
       sys.history = snapshot.body;
     }
   }
+  if (configDamage)
+    sys.log("STORAGE", cur ? "config_recovered" : "config_invalid", "WARN",
+            cur ? "restored" : "defaults", cur != nullptr);
   if (corrupt)
     sys.log("STORAGE", generation ? "history_recovered" : "history_corrupt",
             "WARN", generation ? "restored" : "invalid", generation != 0);
@@ -437,8 +437,31 @@ extern "C" void app_main() {
     sys.critical = true;
     sys.log("STORAGE", "recovery", "ERROR");
   }
-  if (esp_reset_reason() == ESP_RST_BROWNOUT)
+  switch (esp_reset_reason()) {
+  case ESP_RST_BROWNOUT:
     sys.log("POWER", "brownout", "WARN");
+    break;
+  case ESP_RST_PANIC:
+    sys.log("SYSTEM", "reset_panic", "ERROR");
+    break;
+  case ESP_RST_INT_WDT:
+  case ESP_RST_TASK_WDT:
+  case ESP_RST_WDT:
+    sys.log("WATCHDOG", "reset_watchdog", "WARN");
+    break;
+  case ESP_RST_POWERON:
+    sys.log("SYSTEM", "power_on");
+    break;
+  case ESP_RST_SW:
+    sys.log("SYSTEM", "reset_software");
+    break;
+  case ESP_RST_DEEPSLEEP:
+    sys.log("POWER", "wake_sleep");
+    break;
+  default:
+    sys.log("SYSTEM", "reset_other");
+    break;
+  }
   esp_pm_config_t pm{};
   pm.min_freq_mhz = 80;
   pm.max_freq_mhz = 240;
@@ -470,9 +493,9 @@ extern "C" void app_main() {
         Guard g(sys.guard);
         auto utc = time(nullptr);
         sys.tick(t, utc > 1700000000 ? utc : 0, linked);
-        if (heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT) <
-                14000 ||
-            uxTaskGetStackHighWaterMark(nullptr) < 768) {
+        if (!memoryHealthy(
+                heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT),
+                uxTaskGetStackHighWaterMark(nullptr))) {
           if (!sys.critical)
             sys.log("WATCHDOG", "low_memory", "ERROR");
           sys.critical = true;
@@ -481,8 +504,11 @@ extern "C" void app_main() {
           if (!stale)
             sys.log("WATCHDOG", "modem_stale", "WARN");
           stale = true;
-        } else
+        } else {
+          if (stale)
+            sys.log("WATCHDOG", "modem_recovered", "INFO", "ok", true);
           stale = false;
+        }
         sleep = sys.mode == DEEP_SLEEP && !sys.critical && !linked && journal &&
                 !sys.updating && t >= 120;
       }

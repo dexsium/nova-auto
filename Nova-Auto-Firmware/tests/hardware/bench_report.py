@@ -94,8 +94,8 @@ def endurance(lines):
         if not isinstance(r, dict):
             continue
         if "uptime" in r and "seq" in r:
-            require(r.get("simulation") is False and r.get("firmware") == "0.3.0",
-                    "Expected development firmware 0.3.0")
+            require(r.get("simulation") is False and r.get("firmware") == "0.4.0",
+                    "Expected development firmware 0.4.0")
             require(pending is None, "Missing health after state")
             identity = identity or r["id"]
             require(identity == r["id"] and (" " + identity + ". USB: pair") in lines,
@@ -158,7 +158,7 @@ class SyntheticTests(unittest.TestCase):
                       pointsLost=0, tripsLost=0, flash=16777216, psram=8388608, storageMounted=True)
         snapshots = []
         for n in range(433):
-            snapshots.extend([json.dumps(dict(simulation=False, firmware="0.3.0",
+            snapshots.extend([json.dumps(dict(simulation=False, firmware="0.4.0",
                               id="nova-0123456789ab", seq=n, uptime=n*600)), json.dumps(health)])
         capture = "\n".join(header + snapshots)
         self.assertEqual(endurance(capture)["hours"], 72)

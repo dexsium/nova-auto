@@ -50,6 +50,7 @@ try:
         if scenario==6:assert packet['driverDoor']
         if scenario==12:
             assert 'lat' not in packet and 'lon' not in packet
+            assert 'lastLat' in packet and 'lastLon' in packet and 'gpsAge' in packet
             assert state['lastFixAge']>=0 and state['lastFixLatitude'] is not None
         if scenario==14:assert state['parkingBrake'] is False
         if scenario==18:assert 'inside' not in packet

@@ -8,6 +8,12 @@ const key = env.APNS_KEY_FILE
   : null
 export const enabled = !!(key && env.APNS_TEAM && env.APNS_KID)
 const messages = {
+  armed: 'Автомобиль поставлен под охрану',
+  disarmed: 'Автомобиль снят с охраны',
+  engine_start: 'Двигатель запущен',
+  engine_stop: 'Двигатель остановлен',
+  start_failed: 'Не удалось запустить двигатель',
+  low_fuel: 'В баке осталось менее 15 % топлива',
   zone_enter: 'Автомобиль въехал в геозону',
   zone_exit: 'Автомобиль выехал из геозоны',
   impact: 'Обнаружен удар',

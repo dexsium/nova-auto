@@ -385,31 +385,39 @@ Delivery MockAlarmAdapter::request(VehicleState &v, const Command &c) {
   return COMPLETED;
 }
 Delivery CommandManager::apply(VehicleState &v, AlarmAdapter &a,
-                               const Command &c) {
-  if (lock.test_and_set())
+                               const Command &c, CommandTrace *trace) {
+  if (lock.test_and_set()) {
+    if (trace)
+      trace->add(REJECTED);
     return REJECTED;
+  }
+  auto step = [&](Delivery s) {
+    if (trace)
+      trace->add(s);
+    return phase = s;
+  };
   struct Release {
     std::atomic_flag &l;
     ~Release() { l.clear(); }
   } release{lock};
-  phase = RECEIVED;
-  phase = VALIDATING;
+  step(RECEIVED);
+  step(VALIDATING);
   if (!c.authorized || c.retained || c.schema != 1 ||
       c.target != v[deviceId].text || c.id.empty() || c.id.size() > 64 ||
       !v.clock || c.created > v.clock || c.created <= 0 ||
       c.expires <= c.created || c.expires - c.created > 30)
-    return phase = REJECTED;
+    return step(REJECTED);
   if (c.expires <= v.clock || v.clock - c.created > 10)
-    return phase = EXPIRED;
+    return step(EXPIRED);
   for (unsigned i = 0; i < seen.used; i++)
     if (seen.at(i) == c.id)
-      return phase = REJECTED;
+      return step(REJECTED);
   if (c.op != "status" && (!a.supported() || !v.simulation))
-    return phase = REJECTED;
+    return step(REJECTED);
   seen.push(c.id);
-  phase = ACCEPTED;
-  phase = EXECUTING;
-  return phase = c.op == "status" ? COMPLETED : a.request(v, c);
+  step(ACCEPTED);
+  step(EXECUTING);
+  return step(c.op == "status" ? COMPLETED : a.request(v, c));
 }
 bool UpdateManager::safe(const VehicleState &v) const {
   return !v.simulation && v.num(speed) == 0 && v.is(engineState, "off") &&
@@ -525,12 +533,12 @@ void SystemManager::tick(Sec now, Sec utc, bool linked) {
   v.set(systemMode, labels[mode]);
   v.flag(isOnline, connected || linked);
 }
-Delivery SystemManager::invoke(const Command &cmd) {
+Delivery SystemManager::invoke(const Command &cmd, CommandTrace *trace) {
   auto res =
       commands.apply(v,
                      v.simulation ? static_cast<AlarmAdapter &>(fake)
                                   : static_cast<AlarmAdapter &>(disabled),
-                     cmd);
+                     cmd, trace);
   log("ALARM", "command", "INFO", resultName[res]);
   return res;
 }

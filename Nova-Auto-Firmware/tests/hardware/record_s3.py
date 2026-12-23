@@ -1,4 +1,4 @@
-"""Opt-in Windows bench recorder. Send only state/health on verified S3 0.3.0."""
+"""Opt-in Windows bench recorder. Send only state/health on verified S3 0.4.0."""
 import argparse
 import io
 import json
@@ -54,14 +54,14 @@ def record(port, expected, out, *, pause=time.sleep):
             (int(found[2]), int(found[3])) == CAPACITY and int(found[4]) > 0,
             "Wrong board or memory layout")
     banner = receive(port, 30, lambda s: s.startswith("Nova Auto "))
-    require(banner == f"Nova Auto 0.3.0 {BOARD} {expected}. USB: pair", "Unexpected board identity")
+    require(banner == f"Nova Auto 0.4.0 {BOARD} {expected}. USB: pair", "Unexpected board identity")
     alias = "nova-" + secrets.token_hex(6)
     out.write(memory + "\n" + banner.replace(expected, alias) + "\n")
     first = last = boot = None
     while True:
         state = snapshot(port, "state")
         require(state.get("id") == expected and state.get("simulation") is False
-                and state.get("firmware") == "0.3.0" and state.get("v") == 1, "Module changed")
+                and state.get("firmware") == "0.4.0" and state.get("v") == 1, "Module changed")
         uptime = state["uptime"]
         require(type(uptime) is int and uptime >= 0 and
                 (last is None or 0 < uptime-last <= 600), "Uptime discontinuity")
@@ -73,7 +73,7 @@ def record(port, expected, out, *, pause=time.sleep):
         require(all(health[k] == 0 for k in ("eventsLost", "pointsLost", "tripsLost")),
                 "Loss counters increased")
         clean = select(state, STATE)
-        clean.update(id=alias, firmware="0.3.0",
+        clean.update(id=alias, firmware="0.4.0",
                      gpsPresent=state.get("fix") is True and "lat" in state and "lon" in state)
         line = json.dumps(select(health, HEALTH), allow_nan=False)
         validate(memory + "\n" + banner + "\n" + line)
@@ -97,7 +97,7 @@ class MockSerial:
     def write(self, data):
         self.writes.append(data)
         if data == b"state\n":
-            response = dict(v=1, seq=self.t, id="nova-0123456789ab", firmware="0.3.0", uptime=self.t,
+            response = dict(v=1, seq=self.t, id="nova-0123456789ab", firmware="0.4.0", uptime=self.t,
                             simulation=False, lat=50.02, lon=70.05, fix=True, other="sensitive")
             self.t += 300
         elif data == b"health\n":
@@ -111,8 +111,8 @@ class MockSerial:
 
 class SerialTests(unittest.TestCase):
     def test_wrong_device(self):
-        for i, bad in [(0, "Nova memory board=other"), (1, "Nova Auto 0.3.0 other"),
-                       (1, "Nova Auto 0.3.0 " + BOARD + " NOVA-DEMO-001. USB: pair")]:
+        for i, bad in [(0, "Nova memory board=other"), (1, "Nova Auto 0.4.0 other"),
+                       (1, "Nova Auto 0.4.0 " + BOARD + " NOVA-DEMO-001. USB: pair")]:
             port = MockSerial()
             port.queue[i] = bad
             with self.assertRaises(ValueError):

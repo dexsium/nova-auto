@@ -20,7 +20,12 @@ import {
   unit,
   save,
   purge,
+  commands,
+  advance,
+  startCommand,
+  responses,
 } from './store.mjs'
+import { monitor, metrics } from './monitor.mjs'
 import { alert, enabled, flush } from './push.mjs'
 
 import {
@@ -85,6 +90,7 @@ function ingest(id, kind, b) {
       const last = rows(id, kind, 1)[0]
       if (last && Date.parse(last.timestamp) >= Date.parse(b.timestamp))
         return true
+      monitor(id, last, b)
       geofence(id, b)
       if (last) {
         for (const [field, k] of [
@@ -218,18 +224,10 @@ function ingest(id, kind, b) {
       if (
         !code(b.requestId) ||
         b.schemaVersion !== 1 ||
-        !['COMPLETED', 'EXPIRED', 'REJECTED', 'FAILED', 'UNKNOWN'].includes(
-          b.status,
-        )
+        !responses.includes(b.status)
       )
         return false
-      run(
-        "UPDATE pending SET status=? WHERE id=? AND unit=? AND status='SENT' AND sent>=?",
-        b.status,
-        b.requestId,
-        id,
-        now() - 15,
-      )
+      advance(id, b.requestId, b.status)
       break
     default:
       return false
@@ -314,7 +312,7 @@ async function request(req, res) {
   if (req.url === '/health' && !post)
     return reply(res, 200, {
       service: 'Nova Auto',
-      version: '0.3.0',
+      version: '0.4.0',
       online: true,
     })
   const file =
@@ -354,7 +352,7 @@ async function request(req, res) {
     return auth ? reply(res, 201, auth) : reply(res, 403)
   }
   const route =
-    /^\/v1\/devices\/(nova-[a-f0-9]{12})\/(register|sync|events|push|status|zones|revoke|history|track|trips\/\d{1,10})$/.exec(
+    /^\/v1\/devices\/(nova-[a-f0-9]{12})\/(register|sync|metrics|commands|events|push|status|zones|revoke|history|track|trips\/\d{1,10})$/.exec(
       req.url,
     )
   if (!route) return reply(res, 404)
@@ -391,6 +389,14 @@ async function request(req, res) {
     revoke(id)
     broker.clients[id]?.close()
     return reply(res, 200, { revoked: id })
+  }
+  if ((op === 'metrics' || op === 'commands') && post) {
+    const before = body.before ?? Number.MAX_SAFE_INTEGER
+    if (!int(before) || before === 0) return reply(res, 400)
+    if (op === 'commands')
+      return reply(res, 200, { commands: commands(id, before) })
+    if (![1, 7, 30].includes(body.days)) return reply(res, 400)
+    return reply(res, 200, metrics(id, body.days, before))
   }
   if (op === 'history' && post) {
     if (!int(body.before) || body.before < 1) return reply(res, 400)
@@ -432,7 +438,7 @@ async function request(req, res) {
         version: u.version,
         push: !!u.token,
       },
-      command: via(id) ?? null,
+      command: commands(id, undefined, 1)[0] ?? via(id) ?? null,
       pushAvailable: enabled,
     })
   }
@@ -478,7 +484,7 @@ async function request(req, res) {
       operation: 'status',
       authorization: 'broker-acl',
     }
-    run('INSERT INTO pending VALUES(?,?,?,?)', requestId, id, ts, 'SENT')
+    startCommand(id, requestId, ts)
     broker.publish(
       {
         topic: base(id) + 'commands',
@@ -487,8 +493,7 @@ async function request(req, res) {
         payload: Buffer.from(JSON.stringify(cmd)),
       },
       (err) => {
-        if (err)
-          run("UPDATE pending SET status='UNKNOWN' WHERE id=?", requestId)
+        if (err) advance(id, requestId, 'UNKNOWN')
       },
     )
     return reply(res, 202, { requestId })

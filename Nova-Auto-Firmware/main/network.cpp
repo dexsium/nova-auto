@@ -7,8 +7,10 @@
 #include "esp_netif.h"
 #include "esp_netif_ppp.h"
 #include "esp_sntp.h"
+#include "esp_tls_errors.h"
 #include "modem_bridge.h"
 #include "mqtt_client.h"
+#include "recovery.hpp"
 #include "runtime.hpp"
 #include <ctime>
 namespace nova {
@@ -22,6 +24,12 @@ std::atomic<int> pending{-1}, acked{-1};
 int queueKind = 0;
 uint32_t queueId = 0;
 Sec pointTime = 0;
+Outage modemErrors, simErrors, regErrors, pppErrors, mqttErrors, serverErrors,
+    timeErrors, signalErrors;
+void report(Outage &state, const char *service, const char *fault) {
+  Guard l(sys.guard);
+  state.report(sys, service, fault, seconds());
+}
 int publish(const string &topic, const string &data, bool retain = false) {
   if (!online || !mqtt || esp_mqtt_client_get_outbox_size(mqtt) > 8192)
     return -1;
@@ -72,17 +80,26 @@ void message(esp_mqtt_event_handle_t e) {
   c.authorized = online && cJSON_IsNumber(schema) && schema->valuedouble == 1 &&
                  cJSON_IsObject(params) &&
                  property(j, "authorization") == "broker-acl";
-  Delivery r = REJECTED;
-  // Firmware only accepts status via the authenticated broker. Settings need
-  // owner BLE/USB.
+  CommandTrace trace;
   {
     Guard l(sys.guard);
     if (topic == prefix + "commands")
-      r = sys.invoke(c);
+      sys.invoke(c, &trace);
+    else
+      trace.add(REJECTED);
   }
-  if (c.id.size() <= 64)
-    publish("responses", "{\"schemaVersion\":1,\"requestId\":" + quote(c.id) +
-                             ",\"status\":" + quote(resultName[r]) + "}");
+  // Release the vehicle lock before touching the MQTT outbox.
+  if (!c.id.empty() && c.id.size() <= 64) {
+    for (size_t i = 0; i < trace.count; ++i) {
+      auto stage = trace.stages[i];
+      if (publish("responses",
+                  "{\"schemaVersion\":1,\"requestId\":" + quote(c.id) +
+                      ",\"status\":" + quote(resultName[stage]) + "}") < 0) {
+        event("MQTT", "response_queue_full", "WARN");
+        break;
+      }
+    }
+  }
   cJSON_Delete(j);
 }
 void mqttEvent(void *, esp_event_base_t, int32_t id, void *data) {
@@ -92,15 +109,29 @@ void mqttEvent(void *, esp_event_base_t, int32_t id, void *data) {
     online = true;
     esp_mqtt_client_subscribe(mqtt, (prefix + "commands").c_str(), 1);
     esp_mqtt_client_subscribe(mqtt, (prefix + "config").c_str(), 1);
+    report(mqttErrors, "MQTT", nullptr);
     event("MQTT", "connected");
     break;
   case MQTT_EVENT_DISCONNECTED:
     online = false;
-    event("MQTT", "offline", "WARN");
+    {
+      Guard l(sys.guard);
+      if (!mqttErrors.reason)
+        mqttErrors.report(sys, "MQTT", "offline", seconds());
+    }
     break;
-  case MQTT_EVENT_ERROR:
-    event("TLS", "mqtt_transport_error", "WARN");
-    break;
+  case MQTT_EVENT_ERROR: {
+    const auto err = e->error_handle;
+    const bool transport =
+        err && err->error_type == MQTT_ERROR_TYPE_TCP_TRANSPORT;
+    report(mqttErrors, "MQTT",
+           endpointIssue(
+               transport && err->esp_tls_last_esp_err ==
+                                ESP_ERR_ESP_TLS_CANNOT_RESOLVE_HOSTNAME,
+               transport && (err->esp_tls_stack_err != 0 ||
+                             err->esp_tls_cert_verify_flags != 0),
+               err && err->error_type == MQTT_ERROR_TYPE_CONNECTION_REFUSED));
+  } break;
   case MQTT_EVENT_PUBLISHED:
     if (e->msg_id == pending)
       acked = e->msg_id;
@@ -170,8 +201,10 @@ bool registration() {
   config.crt_bundle_attach = esp_crt_bundle_attach;
   config.disable_auto_redirect = true;
   auto c = esp_http_client_init(&config);
-  if (!c)
+  if (!c) {
+    report(serverErrors, "HTTPS", "client_init_failed");
     return false;
+  }
   string auth = "Bearer " + string(token);
   esp_http_client_set_method(c, HTTP_METHOD_POST);
   esp_http_client_set_header(c, "Authorization", auth.c_str());
@@ -179,8 +212,17 @@ bool registration() {
   string body = "{\"schemaVersion\":1,\"firmwareVersion\":" + quote(version) +
                 ",\"hardwareVersion\":" + quote(board) + "}";
   esp_http_client_set_post_field(c, body.c_str(), body.size());
-  bool ok = esp_http_client_perform(c) == ESP_OK &&
-            esp_http_client_get_status_code(c) / 100 == 2;
+  auto result = esp_http_client_perform(c);
+  int status = esp_http_client_get_status_code(c);
+  bool ok = result == ESP_OK && status / 100 == 2;
+  int tls = 0, flags = 0;
+  auto err = ok ? ESP_OK
+                : esp_http_client_get_and_clear_last_tls_error(c, &tls, &flags);
+  report(serverErrors, "HTTPS",
+         ok ? nullptr
+            : endpointIssue(result == ESP_ERR_ESP_TLS_CANNOT_RESOLVE_HOSTNAME ||
+                                err == ESP_ERR_ESP_TLS_CANNOT_RESOLVE_HOSTNAME,
+                            tls || flags, false, status));
   esp_http_client_cleanup(c);
   return ok;
 }
@@ -198,11 +240,23 @@ void cloud(void *) {
     }
     if (!ipReady || !online)
       next = 0;
+    if (ipReady) {
+      static Sec waitSince = 0;
+      if (time(nullptr) < 1700000000) {
+        if (!waitSince)
+          waitSince = seconds();
+        if (seconds() - waitSince >= 60)
+          report(timeErrors, "NTP", "clock_unsynced");
+      } else if (waitSince) {
+        report(timeErrors, "NTP", nullptr);
+        waitSince = 0;
+      }
+    }
     if (!ipReady || time(nullptr) < 1700000000 || seconds() < retry.until)
       continue;
     if (!registered) {
       if (!registration()) {
-        event("NETWORK", "registration_failed", "WARN");
+
         retry.fail(seconds(), esp_random());
         continue;
       }
@@ -232,6 +286,7 @@ void cloud(void *) {
         if (mqtt)
           esp_mqtt_client_destroy(mqtt);
         mqtt = nullptr;
+        report(mqttErrors, "MQTT", "client_init_failed");
         retry.fail(seconds(), esp_random());
         continue;
       }
@@ -270,12 +325,15 @@ void ipEvent(void *, esp_event_base_t, int32_t id, void *data) {
     snprintf(ip, sizeof ip, IPSTR, IP2STR(&e->ip_info.ip));
     sys.v.set(networkIp, ip, Modem);
     ipReady = true;
-    sys.log("NETWORK", "ppp_up", "INFO", "ok", true);
+    if (pppErrors.reason)
+      pppErrors.report(sys, "PPP", nullptr, seconds());
+    else
+      sys.log("NETWORK", "ppp_up");
   }
   if (id == IP_EVENT_PPP_LOST_IP) {
     ipReady = false;
     sys.v.clear(networkIp);
-    sys.log("NETWORK", "ppp_lost", "WARN");
+    pppErrors.report(sys, "PPP", "ppp_lost", seconds());
   }
 }
 void modem(void *) {
@@ -316,7 +374,7 @@ void modem(void *) {
       dialing = false;
       registered = false;
       retry.fail(now, esp_random());
-      event("MODEM", "ppp_timeout", "WARN");
+      report(pppErrors, "PPP", "ppp_timeout");
       continue;
     }
     if (ipReady) {
@@ -335,6 +393,7 @@ void modem(void *) {
           lastReset = now;
           esp_modem_set_mode(dce, ESP_MODEM_MODE_COMMAND);
 #if CONFIG_NOVA_RESET >= 0
+          event("MODEM", "reset_attempt", "WARN");
           auto pin = gpio_num_t(CONFIG_NOVA_RESET);
           gpio_set_level(pin, 1);
           gpio_set_direction(pin, GPIO_MODE_OUTPUT_OD);
@@ -343,15 +402,21 @@ void modem(void *) {
           gpio_set_level(pin, 1);
 #endif
         }
-        event("MODEM", "no_response", "WARN");
+        report(modemErrors, "MODEM", "no_response");
         continue;
       }
-      if (!dialing)
+      report(modemErrors, "MODEM", nullptr);
+      if (!dialing) {
         at("ATE0");
-      bool pin = false;
-      if (nova_read_pin(dce, &pin) != ESP_OK || !pin) {
+        at("AT+CMEE=2");
+      }
+      const bool responded = at("AT+CPIN?");
+      const auto *issue = simIssue(buf);
+      if (!responded && !issue)
+        issue = "sim_unavailable";
+      report(simErrors, "SIM", issue);
+      if (issue) {
         registered = false;
-        event("MODEM", "sim_unavailable", "WARN");
         retry.fail(now, esp_random());
         nextStatus = retry.until;
         continue;
@@ -362,10 +427,17 @@ void modem(void *) {
         if (s)
           sscanf(s, "+CEREG: %d,%d", &n, &reg);
       }
-      registered = reg == 1 || reg == 5;
+      registered = networkIssue(reg) == nullptr;
+      report(regErrors, "NETWORK", networkIssue(reg));
+      if (registered && !*apn)
+        report(pppErrors, "PPP", "apn_missing");
       int rssi = 99, ber = 0, act = -1;
       char op[512]{};
-      nova_get_signal_quality(dce, &rssi, &ber);
+      const auto quality = nova_get_signal_quality(dce, &rssi, &ber);
+      report(signalErrors, "RADIO",
+             quality != ESP_OK || rssi < 0 || rssi > 31 ? "signal_unknown"
+             : rssi < 5                                 ? "signal_weak"
+                                                        : nullptr);
       nova_get_operator_name(dce, op, &act);
       {
         Guard g(sys.guard);
@@ -376,8 +448,6 @@ void modem(void *) {
           v.set(networkType, "LTE", Modem, 90);
         if (rssi >= 0 && rssi <= 31)
           v.put(signalStrength, -113 + 2 * rssi, Modem, 90);
-        if (!registered)
-          sys.log("MODEM", "registration_pending", "WARN");
       }
       if (!registered) {
         retry.fail(now, esp_random());
@@ -421,6 +491,7 @@ void modem(void *) {
         dialing = true;
         deadline = now + 60;
       } else {
+        report(pppErrors, "PPP", "dial_failed");
         registered = false;
         retry.fail(now, esp_random());
         nextStatus = retry.until;

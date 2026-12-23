@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:universal_ble/universal_ble.dart';
 import '../domain/vehicle.dart';
 import 'services.dart';
+import '../domain/diagnostics.dart';
 
 const novaService = '8c87a100-a1be-4e8d-aeb7-4e5e2fb3ad01';
 const novaTelemetry = '8c87a101-a1be-4e8d-aeb7-4e5e2fb3ad01';
@@ -154,6 +155,10 @@ class BluetoothRadio implements ModuleRadio, ModuleMaintenance {
 // Do not merge arbitrary JSON into settings, the PIN state, or vehicle identity.
 class NovaPacket {
   static const numbers = <String, (num, num)>{
+    'load': (0, 100),
+    'intake': (-80, 250),
+    'throttle': (0, 100),
+    'rate': (0, 500),
     'temp': (-80, 250),
     'inside': (-80, 150),
     'outside': (-80, 150),
@@ -200,10 +205,23 @@ class NovaPacket {
         raw['seq'] < 0) {
       throw const FormatException('header');
     }
+    if (raw['fix'] == false &&
+        raw['lat'] == null &&
+        raw['lastLat'] != null &&
+        raw['lastLon'] != null &&
+        raw['gpsAge'] != null) {
+      raw = <String, dynamic>{
+        ...raw,
+        'lat': raw['lastLat'],
+        'lon': raw['lastLon'],
+      };
+    }
+    final codes = parseCodes(raw['dtc']);
     final now = DateTime.now().toIso8601String();
     final d = <String, dynamic>{
       'id': raw['id'],
       'seq': raw['seq'],
+      'codes': ?codes,
       'transport': 'ble',
       'online': true,
       'simulation':
@@ -252,6 +270,7 @@ class NovaPacket {
     if (['P', 'R', 'N', 'D', '2', '1'].contains(raw['gear'])) {
       d['gear'] = raw['gear'];
     }
+    if (d['fix'] == true && d['lat'] == null) d['fix'] = false;
     if (d['gpsAge'] != null && d['lat'] != null) {
       d['metadata'] = {
         'lat': {
@@ -328,11 +347,37 @@ class BleVehicleTransport implements VehicleTransport {
     }
     _identity = state.vehicleId;
     _lastSequence = seq;
+    final request = _status;
+    _status = null;
+    request?.complete(state);
     return state;
+  }
+
+  Completer<VehicleState>? _status;
+  void cancelStatus() {
+    final waiter = _status;
+    _status = null;
+    waiter?.completeError(const LinkError('Соединение прервано.'));
   }
 
   @override
   Future<void> execute(Command command) async {
+    if (command.action == Op.status &&
+        command.vehicleId == _identity &&
+        _status == null &&
+        DateTime.now().isBefore(command.expires)) {
+      final waiter = _status = Completer<VehicleState>();
+      command.status = Delivery.sending;
+      try {
+        await waiter.future.timeout(command.expires.difference(DateTime.now()));
+        command.receipt = DateTime.now();
+        command.status = Delivery.delivered;
+        command.status = Delivery.done;
+      } finally {
+        if (_status == waiter) _status = null;
+      }
+      return;
+    }
     command.status = Delivery.rejected;
     command.error = 'Прошивка v1 поддерживает только чтение данных.';
   }

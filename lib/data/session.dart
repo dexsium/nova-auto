@@ -172,6 +172,7 @@ class ModuleSession {
     error = reason;
     final client = transport;
     transport = null;
+    client?.cancelStatus();
     if (!_disposed && !silent) {
       if (old == LinkPhase.active) {
         onLost();

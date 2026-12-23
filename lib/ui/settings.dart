@@ -1,7 +1,10 @@
+import 'dart:io';
+import '../domain/diagnostics.dart';
 import 'common.dart';
+import 'history.dart';
 import 'access.dart';
 import 'places.dart';
-import 'package:flutter/services.dart';
+
 import 'package:go_router/go_router.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -215,7 +218,42 @@ class Settings extends ConsumerWidget {
             },
           ),
         group('Мой автомобиль', CupertinoIcons.car_detailed, [
-          Image.asset('${assets}base.webp', height: 130),
+          if (c.photo != null)
+            Image.memory(c.photo!, height: 130)
+          else
+            Image.asset('${assets}base.webp', height: 130),
+          if (Platform.isIOS)
+            ListTile(
+              leading: const Icon(Icons.add_photo_alternate_outlined),
+              title: Text(
+                c.photo == null ? 'Выбрать фотографию' : 'Заменить фотографию',
+              ),
+              subtitle: const Text('Снимок хранится на этом iPhone'),
+              onTap: () async {
+                try {
+                  await c.changePhoto('pick');
+                } catch (_) {
+                  if (context.mounted) {
+                    message(context, 'Не удалось загрузить изображение');
+                  }
+                }
+              },
+              trailing: c.photo == null
+                  ? null
+                  : IconButton(
+                      tooltip: 'Вернуть стандартное изображение',
+                      icon: const Icon(Icons.delete_outline),
+                      onPressed: () async {
+                        try {
+                          await c.changePhoto('remove');
+                        } catch (_) {
+                          if (context.mounted) {
+                            message(context, 'Не удалось удалить фотографию');
+                          }
+                        }
+                      },
+                    ),
+            ),
           for (final k in profile.keys)
             ListTile(
               title: Text(k),
@@ -251,9 +289,10 @@ class Settings extends ConsumerWidget {
               ),
             const ListTile(
               subtitle: Text(
-                'Расписание и температурный запуск сохраняются как параметры. Автоматические команды отключены.',
+                'Проверка выполняется только в открытом деморежиме. Для расписания выберите время и дни недели. Действуют общий лимит за сутки и интервал.',
               ),
             ),
+            toggle('automationEnabled', 'Проверять условия в демо'),
             toggle('schedule', 'Расписание'),
             ListTile(
               title: Text(d['time'] ?? 'Выбрать время'),
@@ -263,6 +302,7 @@ class Settings extends ConsumerWidget {
                   initialTime: TimeOfDay.now(),
                 );
                 if (time != null && context.mounted) {
+                  c.set('timeMinutes', time.hour * 60 + time.minute);
                   c.set('time', time.format(context));
                 }
               },
@@ -277,6 +317,7 @@ class Settings extends ConsumerWidget {
                   ),
               ],
             ),
+            toggle('byTemperature', 'По температуре двигателя'),
             number('threshold', 'Порог, °C', -45, 0),
             number('interval', 'Интервал, ч', 1, 24),
             number('limit', 'Лимит запусков', 1, 10),
@@ -384,20 +425,81 @@ class Settings extends ConsumerWidget {
           toggle('miles', 'Мили вместо километров'),
           toggle('fahrenheit', 'Температура в °F'),
           toggle('gallons', 'Галлоны США вместо литров'),
-          const ListTile(title: Text('Nova Auto 1.0.0')),
+          const HistoryLink(),
           ListTile(
-            title: const Text('Скопировать журнал диагностики'),
-            onTap: () {
-              Clipboard.setData(
-                ClipboardData(
-                  text: (d['logs'] as List)
-                      .map((e) => "${e['time']} ${e['text']}")
-                      .join('\n'),
+            title: const Text('О приложении'),
+            leading: const Icon(Icons.info_outline),
+            onTap: () async {
+              Map<String, String>? info;
+              try {
+                info = await VehicleStateController.files
+                    .invokeMapMethod<String, String>('about');
+              } catch (_) {}
+              if (!context.mounted) return;
+              showDialog<void>(
+                context: context,
+                builder: (ctx) => AlertDialog(
+                  title: const Text('Nova Auto'),
+                  content: SingleChildScrollView(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Версия ${info?['version'] ?? '1.0.0'}  •  Сборка ${info?['build'] ?? '—'}',
+                        ),
+                        if (info != null) Text('SDK  ${info['sdk']}'),
+                        const Divider(),
+                        Text('Канал  ${c.badge}'),
+                        Text('Прошивка  ${c.v.firmwareVersion ?? '—'}'),
+                        const SizedBox(height: 12),
+                        const Text(
+                          'Телеметрия, поездки и журнал автомобиля. В режиме модуля доступны чтение данных и обслуживание. Управление автомобилем и проверка расписания доступны только в демо.',
+                        ),
+                        const SizedBox(height: 12),
+                        const Text(
+                          'До привязки сервера данные сохраняются локально. После привязки модуль передаёт показания и маршруты на выбранный сервер.',
+                        ),
+                        TextButton(
+                          onPressed: () => showLicensePage(
+                            context: ctx,
+                            applicationName: 'Nova Auto',
+                            applicationVersion: info?['version'],
+                          ),
+                          child: const Text('Лицензии компонентов'),
+                        ),
+                      ],
+                    ),
+                  ),
+                  actions: [
+                    TextButton(
+                      onPressed: () => Navigator.pop(ctx),
+                      child: const Text('Закрыть'),
+                    ),
+                  ],
                 ),
               );
-              message(context, 'Журнал скопирован');
             },
           ),
+          if (Platform.isIOS)
+            ListTile(
+              title: const Text('Сохранить журнал диагностики'),
+              subtitle: const Text('Файл JSON без координат и ключей'),
+              leading: const Icon(Icons.ios_share),
+              onTap: () async {
+                try {
+                  final ok = await VehicleStateController.files
+                      .invokeMethod<bool>('export', diagnosticReport(d));
+                  if (ok == true && context.mounted) {
+                    message(context, 'Журнал сохранён');
+                  }
+                } catch (_) {
+                  if (context.mounted) {
+                    message(context, 'Не удалось сохранить файл');
+                  }
+                }
+              },
+            ),
         ]),
       ],
     );

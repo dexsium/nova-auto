@@ -23,6 +23,11 @@ CREATE TABLE IF NOT EXISTS zones(id INTEGER PRIMARY KEY AUTOINCREMENT,unit TEXT 
  name TEXT NOT NULL,lat REAL NOT NULL,lon REAL NOT NULL,radius INTEGER NOT NULL,inside INTEGER,stamp INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS pending(id TEXT PRIMARY KEY,unit TEXT REFERENCES units ON DELETE CASCADE,
  sent INTEGER NOT NULL,status TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS metrics(unit TEXT REFERENCES units ON DELETE CASCADE,slot INTEGER,lo REAL,hi REAL,total REAL,n INTEGER,at INTEGER,body TEXT,PRIMARY KEY(unit,slot));
+CREATE INDEX IF NOT EXISTS metrics_expiry ON metrics(slot);
+CREATE TABLE IF NOT EXISTS command_log(seq INTEGER PRIMARY KEY,unit TEXT REFERENCES units ON DELETE CASCADE,id TEXT UNIQUE,sent INTEGER,status TEXT,steps TEXT);
+CREATE INDEX IF NOT EXISTS command_feed ON command_log(unit,seq);
+CREATE INDEX IF NOT EXISTS pending_expiry ON pending(sent);
 CREATE TABLE IF NOT EXISTS alerts(id INTEGER PRIMARY KEY,unit TEXT REFERENCES units ON DELETE CASCADE,
  code TEXT NOT NULL,created INTEGER NOT NULL,next INTEGER DEFAULT 0,tries INTEGER DEFAULT 0);
 `)
@@ -101,15 +106,82 @@ export function revoke(id) {
     throw e
   }
 }
+const stages = [
+  'CREATED',
+  'SENT',
+  'RECEIVED',
+  'VALIDATING',
+  'ACCEPTED',
+  'EXECUTING',
+]
+export const responses = [
+  ...stages.slice(2),
+  'COMPLETED',
+  'EXPIRED',
+  'REJECTED',
+  'FAILED',
+  'UNKNOWN',
+]
+export function startCommand(unit, id, sent) {
+  const steps = [
+    { status: 'CREATED', at: Date.now() },
+    { status: 'SENT', at: Date.now() },
+  ]
+  run("INSERT INTO pending VALUES(?,?,?,'SENT')", id, unit, sent)
+  run(
+    "INSERT INTO command_log(unit,id,sent,status,steps) VALUES(?,?,?,'SENT',?)",
+    unit,
+    id,
+    sent,
+    JSON.stringify(steps),
+  )
+}
+export function advance(unit, id, status) {
+  const p = one(
+    'SELECT status,sent FROM pending WHERE unit=? AND id=?',
+    unit,
+    id,
+  )
+  if (!p || !responses.includes(status) || !stages.includes(p.status))
+    return false
+  if (p.sent < now() - 15) status = 'UNKNOWN'
+  if (
+    stages.includes(status) &&
+    stages.indexOf(p.status) >= stages.indexOf(status)
+  )
+    return false
+  run('UPDATE pending SET status=? WHERE id=? AND unit=?', status, id, unit)
+  run(
+    "UPDATE command_log SET status=?,steps=json_insert(steps,'$[#]',json_object('status',?,'at',?)) WHERE id=? AND unit=?",
+    status,
+    status,
+    Date.now(),
+    id,
+    unit,
+  )
+  return true
+}
+export function commands(id, before = Number.MAX_SAFE_INTEGER, limit = 50) {
+  return db
+    .prepare(
+      'SELECT seq,id,sent,status,steps FROM command_log WHERE unit=? AND seq<? ORDER BY seq DESC LIMIT ?',
+    )
+    .all(id, before, limit)
+    .map((r) => ({ ...r, steps: JSON.parse(r.steps) }))
+}
 export function purge() {
+  run('DELETE FROM metrics WHERE slot<?', now() - 90 * 86400)
+  run('DELETE FROM command_log WHERE sent<?', now() - 90 * 86400)
+  for (const p of db
+    .prepare(
+      "SELECT unit,id FROM pending WHERE sent<? AND status IN ('SENT','RECEIVED','VALIDATING','ACCEPTED','EXECUTING')",
+    )
+    .all(now() - 15))
+    advance(p.unit, p.id, 'UNKNOWN')
   run('DELETE FROM records WHERE received<?', now() - 90 * 86400)
   run('DELETE FROM invites WHERE expires<?', now())
   run('DELETE FROM alerts WHERE created<?', now() - 3600)
   run('DELETE FROM pending WHERE sent<?', now() - 86400)
-  run(
-    "UPDATE pending SET status='UNKNOWN' WHERE status='SENT' AND sent<?",
-    now() - 15,
-  )
 }
 export function rows(id, kind, count) {
   return db

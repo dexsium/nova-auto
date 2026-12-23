@@ -1,6 +1,6 @@
 # Обновление и откат
 
-Основа — [ESP-IDF HTTPS OTA и rollback](https://docs.espressif.com/projects/esp-idf/en/v5.5.6/esp32/api-reference/system/ota.html). Сборки DEVELOPMENT 0.3.0 содержат открытый ключ проверки RSA-3072. SIMULATION исключает обновление. По BLE запись возможна только у привязанного владельца при подтверждённых условиях безопасности.
+Основа — [ESP-IDF HTTPS OTA и rollback](https://docs.espressif.com/projects/esp-idf/en/v5.5.6/esp32/api-reference/system/ota.html). Сборки DEVELOPMENT 0.4.0 содержат открытый ключ проверки RSA-3072. SIMULATION исключает обновление. По BLE запись возможна только у привязанного владельца при подтверждённых условиях безопасности.
 
 | Память | Слот A | Слот B | Каждый слот | history | diag |
 |---|---|---|---:|---:|---:|

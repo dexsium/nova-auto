@@ -18,6 +18,10 @@ class MockVehicleTransport implements VehicleTransport {
       'lights': on,
       'volts': on ? 14.2 : d['volts'],
       'rpm': on ? 950 : 0,
+      'load': on ? 23 : 0,
+      'throttle': on ? 6 : 0,
+      'rate': on ? 1.2 : 0,
+      'intake': on ? 4 : -13,
       'start': on ? now.toIso8601String() : null,
       'end': on && !driver
           ? now
@@ -94,7 +98,61 @@ class MockVehicleTransport implements VehicleTransport {
     }
   }
 
-  void tick(DateTime now) {
+  void automatic(DateTime now) {
+    if (d['transport'] != 'demo' ||
+        v.running ||
+        d['automationEnabled'] != true) {
+      return;
+    }
+    const days = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'];
+    final scheduled =
+        d['schedule'] == true &&
+        d[days[now.weekday - 1]] == true &&
+        d['timeMinutes'] == now.hour * 60 + now.minute;
+    final cold =
+        d['byTemperature'] == true &&
+        d['temp'] is num &&
+        d['threshold'] is num &&
+        d['temp'] <= d['threshold'];
+    if (!scheduled && !cold) return;
+    final day = now.toIso8601String().substring(0, 10);
+    final minute = now.toIso8601String().substring(0, 16);
+    final last = DateTime.tryParse(d['lastAuto'] ?? '');
+    final count = d['autoDay'] == day ? d['autoCount'] as int? ?? 0 : 0;
+    if (d['autoMinute'] == minute ||
+        count >= (d['limit'] ?? 1) ||
+        (last != null &&
+            now.difference(last).inMinutes < (d['interval'] ?? 1) * 60)) {
+      return;
+    }
+    d['autoMinute'] = minute;
+    final reason =
+        v.block(Op.start) ??
+        (v.security != Security.armed || v.opened.isNotEmpty
+            ? 'Проверьте охрану и двери'
+            : d['fail'] == true
+            ? 'Отказ сигнализации'
+            : null);
+    if (reason != null) {
+      log(15, 'Демо • $reason');
+      return;
+    }
+    d.addAll({
+      'lastAuto': now.toIso8601String(),
+      'autoCount': count + 1,
+      'autoDay': day,
+    });
+    engine(true, time: now);
+    log(
+      11,
+      scheduled
+          ? 'Демо • запуск по расписанию'
+          : 'Демо • запуск по температуре',
+    );
+  }
+
+  void tick(DateTime now, {bool allowAutomatic = true}) {
+    if (allowAutomatic) automatic(now);
     if (v.running &&
         v.start == Start.remote &&
         v.remaining(now) == 0 &&

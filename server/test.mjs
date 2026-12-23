@@ -255,6 +255,59 @@ test(
     assert.equal(state.zones[0].inside, 1)
     await call(root + 'zones', owner, { remove: zoned.zones[0].id })
     assert.deepEqual((await call(root + 'sync', owner)).zones, [])
+    await fix(14, 50, {
+      securityState: 'armed',
+      engineState: 'off',
+      fuelPercentage: 20,
+      batteryVoltage: 12.3,
+      diagnosticErrors: 'P0300',
+    })
+    await fix(15, 50, {
+      securityState: 'open',
+      engineState: 'starting',
+      fuelPercentage: 14,
+      batteryVoltage: 11.2,
+      diagnosticErrors: 'P0300',
+    })
+    await fix(16, 50, {
+      securityState: 'armed',
+      engineState: 'running',
+      fuelPercentage: 14,
+      batteryVoltage: 14.5,
+      diagnosticErrors: '',
+    })
+    await fix(17, 50, {
+      securityState: 'armed',
+      engineState: 'stopping',
+      fuelPercentage: 14,
+    })
+    await fix(18, 50, {
+      securityState: 'armed',
+      engineState: 'off',
+      fuelPercentage: 14,
+    })
+    const codes = (await call(root + 'sync', owner)).events.map((e) => e.code)
+    for (const k of [
+      'armed',
+      'disarmed',
+      'low_fuel',
+      'engine_start',
+      'engine_stop',
+    ])
+      assert.ok(codes.includes(k), k)
+    assert.equal(codes.filter((k) => k === 'low_fuel').length, 1)
+    await call(root + 'metrics', device, { days: 1 }, 401)
+    await call(root + 'metrics', owner, { days: 2 }, 400)
+    for (const days of [1, 7, 30]) {
+      const m = await call(root + 'metrics', owner, { days })
+      assert.ok(m.samples.some((s) => s.lo <= 11.2))
+      assert.ok(m.samples.some((s) => s.hi >= 14.5))
+      assert.deepEqual(
+        m.faults.slice(0, 2).map((f) => f.codes),
+        ['', 'P0300'],
+      )
+      assert.ok(m.diagnostics.length && !JSON.stringify(m).includes('latitude'))
+    }
     for (let i = 4; i <= 103; i++)
       await send('trips', {
         trip: i,
@@ -280,7 +333,35 @@ test(
     assert.equal(topic, prefix + 'commands')
     assert.equal(JSON.parse(payload).operation, 'status')
     assert.equal(JSON.parse(payload).requestId, cmd.requestId)
-    await send('responses', { schemaVersion: 1, ...cmd, status: 'COMPLETED' })
+    for (const status of [
+      'RECEIVED',
+      'VALIDATING',
+      'ACCEPTED',
+      'RECEIVED',
+      'EXECUTING',
+      'COMPLETED',
+      'FAILED',
+    ])
+      await send('responses', { schemaVersion: 1, ...cmd, status })
+    await call(root + 'commands', device, {}, 401)
+    const cs = await call(root + 'commands', owner, {})
+    assert.deepEqual(
+      cs.commands[0].steps.map((s) => s.status),
+      [
+        'CREATED',
+        'SENT',
+        'RECEIVED',
+        'VALIDATING',
+        'ACCEPTED',
+        'EXECUTING',
+        'COMPLETED',
+      ],
+    )
+    assert.equal(
+      (await call(root + 'commands', owner, { before: cs.commands[0].seq }))
+        .commands.length,
+      0,
+    )
     assert.equal((await call(root + 'sync', owner)).command.status, 'COMPLETED')
     await call(root + 'status', owner, {}, 409)
     const closed = once(c, 'close')
@@ -413,9 +494,21 @@ test('APNs request format, offline queue, retry, mute and expired device without
   await flush(localOnly)
   assert.equal(requests.length, 4)
   assert.match(JSON.parse(requests[2].body).aps.alert.body, /геозон/)
+  for (const name of [
+    'armed',
+    'disarmed',
+    'engine_start',
+    'engine_stop',
+    'start_failed',
+    'low_fuel',
+  ]) {
+    alert(id, name)
+    assert.equal(one('SELECT COUNT(*) AS n FROM alerts').n, 1)
+    await flush(localOnly)
+  }
   status = 410
   alert(id, 'door')
   await flush(localOnly)
   assert.equal(unit(id).token, null)
-  assert.equal(requests.length, 5)
+  assert.equal(requests.length, 11)
 })

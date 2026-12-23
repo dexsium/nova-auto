@@ -8,8 +8,15 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:latlong2/latlong.dart';
 import '../domain/vehicle.dart';
 import 'ble.dart';
+import 'services.dart';
 
 const alerts = {
+  'armed': 0,
+  'disarmed': 1,
+  'low_fuel': 10,
+  'engine_start': 11,
+  'engine_stop': 12,
+  'start_failed': 15,
   'zone_enter': 16,
   'zone_exit': 16,
   'door': 2,
@@ -67,6 +74,11 @@ VehicleState? cloudFrame(String id, Json sync, {DateTime? at}) {
       now.difference(value).inSeconds >= -15 &&
       now.difference(value).inSeconds <= 115;
   const keys = {
+    'load': 'engineLoad',
+    'intake': 'intakeTemperature',
+    'throttle': 'throttle',
+    'rate': 'fuelRate',
+    'dtc': 'diagnosticErrors',
     'temp': 'engineTemperature',
     'inside': 'cabinTemperature',
     'outside': 'outsideTemperature',
@@ -149,6 +161,75 @@ VehicleState? cloudFrame(String id, Json sync, {DateTime? at}) {
   }
   d['metadata'] = meta;
   return packet;
+}
+
+class CloudVehicleTransport implements VehicleTransport {
+  final NovaCloud api;
+  final bool Function() current;
+  CloudVehicleTransport(this.api, this.current);
+  @override
+  Future<VehicleState> read() async {
+    final frame = cloudFrame(api.id, await api.sync());
+    if (!current() || frame == null || !frame.online) {
+      throw const LinkError('Нет свежих данных с платы.');
+    }
+    return frame;
+  }
+
+  @override
+  Future<void> execute(Command c) async {
+    if (!current() ||
+        c.action != Op.status ||
+        c.vehicleId != api.id ||
+        !DateTime.now().isBefore(c.expires)) {
+      c.status = Delivery.rejected;
+      c.error = 'Запрос недоступен.';
+      return;
+    }
+    c.status = Delivery.sending;
+    final token = (await api.status())['requestId'];
+    if (token is! String) throw const FormatException();
+    for (int n = 0; n < 12 && current(); n++) {
+      await Future<void>.delayed(const Duration(seconds: 1));
+      if (!current()) break;
+      final history = await api.commands();
+      final ack = (history['commands'] as List)
+          .whereType<Json>()
+          .where((row) => row['id'] == token)
+          .firstOrNull;
+      if (ack == null) continue;
+      if ([
+            'RECEIVED',
+            'VALIDATING',
+            'ACCEPTED',
+            'EXECUTING',
+            'COMPLETED',
+          ].contains(ack['status']) &&
+          c.receipt == null) {
+        c.receipt = DateTime.now();
+        c.status = Delivery.delivered;
+      }
+      switch (ack['status']) {
+        case 'COMPLETED':
+          c.status = Delivery.done;
+          return;
+        case 'FAILED':
+        case 'REJECTED':
+          c.status = Delivery.rejected;
+          c.error = 'Модуль отклонил запрос.';
+          return;
+        case 'EXPIRED':
+          c.status = Delivery.expired;
+          c.error = 'Время запроса истекло.';
+          return;
+        case 'UNKNOWN':
+          throw const LinkError('Нет подтверждения от модуля.');
+        case 'EXECUTING':
+          if (c.status != Delivery.executing) c.status = Delivery.executing;
+      }
+    }
+    throw const LinkError('Нет подтверждения от модуля.');
+  }
 }
 
 class NovaCloud {
@@ -275,6 +356,10 @@ class NovaCloud {
     await forget(id);
   }
 
+  Future<Json> metrics(int days, [int? before]) =>
+      _json('$_root/metrics', {'days': days, 'before': ?before});
+  Future<Json> commands([int? before]) =>
+      _json('$_root/commands', {'before': ?before});
   Future<Json> status() => _json('$_root/status', {});
   Future<void> push(bool on, Json settings) async {
     final token = on

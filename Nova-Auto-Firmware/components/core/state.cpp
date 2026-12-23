@@ -66,7 +66,7 @@ void VehicleState::set(Field k, const string &v, Source s, unsigned ttl) {
 string VehicleState::compact() {
   string o = "{\"v\":1,\"id\":" + fields[deviceId].value() +
              ",\"seq\":" + std::to_string(++seq) +
-             ",\"firmware\":" + quote(simulation ? "SIM-0.3.0" : version) +
+             ",\"firmware\":" + quote(simulation ? "SIM-0.4.0" : version) +
              ",\"uptime\":" + std::to_string(now) +
              ",\"simulation\":" + (simulation ? "true" : "false");
   // Keep the measurements ahead of optional timing information in BLE.
@@ -87,6 +87,9 @@ string VehicleState::compact() {
   if (has(latitude) && has(longitude) && equals(gpsFix, true)) {
     add(latitude, "lat");
     add(longitude, "lon");
+  } else if (has(lastFixLatitude) && has(lastFixLongitude) && has(lastFixAge)) {
+    add(lastFixLatitude, "lastLat");
+    add(lastFixLongitude, "lastLon");
   }
   add(lastFixAge, "gpsAge");
   add(gpsFix, "fix");
@@ -121,6 +124,11 @@ string VehicleState::compact() {
   add(hood, "hood");
   add(parkingBrake, "brake");
   add(headlights, "lights");
+  add(diagnosticErrors, "dtc");
+  add(engineLoad, "load");
+  add(intakeTemperature, "intake");
+  add(throttle, "throttle");
+  add(fuelRate, "rate");
   // Include only complete pairs. Omitting a pair means packet time only.
   while (!ages.empty() && o.size() + ages.size() + 11 > 512) {
     auto pos = ages.rfind("],");

@@ -2,6 +2,13 @@
  "$schema": "https://json-schema.org/draft/2020-12/schema",
  "type": "object",
  "properties": {
+  "lastLat": {"type":"number","minimum":-90,"maximum":90},
+  "lastLon": {"type":"number","minimum":-180,"maximum":180},
+  "load": {"type":"number","minimum":0,"maximum":100},
+  "intake": {"type":"number","minimum":-80,"maximum":250},
+  "throttle": {"type":"number","minimum":0,"maximum":100},
+  "rate": {"type":"number","minimum":0,"maximum":500},
+  "dtc": {"type":"string","maxLength":191},
   "ages": {
    "type": "object",
    "additionalProperties": {

@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'package:flutter/services.dart';
 import '../data/ble.dart';
 import 'common.dart';
+import 'history.dart';
 
 class ModulePage extends ConsumerStatefulWidget {
   const ModulePage({super.key});
@@ -234,6 +235,23 @@ class _ModulePageState extends ConsumerState<ModulePage> {
                     ),
                 ],
               ),
+              OutlinedButton.icon(
+                icon: const Icon(Icons.sync),
+                onPressed: busy || (!local && link == null)
+                    ? null
+                    : () => run(
+                        c.refreshStatus,
+                        'Получено подтверждение от модуля.',
+                      ),
+                label: Text(
+                  'Запросить статус • ${local
+                      ? 'Bluetooth'
+                      : link != null
+                      ? 'Сервер'
+                      : 'Нет связи'}',
+                ),
+              ),
+              const HistoryLink(),
               if (!c.simulatedBoard) ...[
                 section('Сервер и связь', [
                   if (link == null) ...[
@@ -279,18 +297,7 @@ class _ModulePageState extends ConsumerState<ModulePage> {
                           : null,
                       child: const Text('Передать настройки на плату'),
                     ),
-                    OutlinedButton(
-                      onPressed: busy || data?['online'] != true
-                          ? null
-                          : () => run(
-                              () async {
-                                await link.status();
-                                await c.sync();
-                              },
-                              'Запрос отправлен. Подтверждение придёт от платы.',
-                            ),
-                      child: const Text('Запросить статус через сервер'),
-                    ),
+
                     SwitchListTile(
                       contentPadding: EdgeInsets.zero,
                       title: const Text('Push на этом iPhone'),

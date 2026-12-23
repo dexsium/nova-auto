@@ -1,4 +1,5 @@
 #include "engine.hpp"
+#include "recovery.hpp"
 #include "s3_board.hpp"
 #include <iostream>
 #include <thread>
@@ -46,7 +47,8 @@ static void absentPeripherals() {
   REQUIRE(compact.size() <= 512);
   const auto wire = s.v.telemetry();
   REQUIRE(wire.find("\"metadata\":{") != string::npos);
-  REQUIRE(wire.find("\"batteryVoltage\":{\"source\":\"battery\"") != string::npos);
+  REQUIRE(wire.find("\"batteryVoltage\":{\"source\":\"battery\"") !=
+          string::npos);
   REQUIRE(wire.find("\"age\":3") != string::npos);
   REQUIRE(wire.size() <= 6656);
   s.v.now -= 3;
@@ -249,11 +251,11 @@ static void ota() {
   s.v.flag(parkingBrake, true);
   s.v.set(gearPosition, "P");
   s.v.put(batteryVoltage, 12.7);
-  REQUIRE(s.update.allowed(s.v, "N16", "0.3.1", 300, 400, true));
-  REQUIRE(!s.update.allowed(s.v, "N8", "0.3.1", 300, 400, true));
-  REQUIRE(!s.update.allowed(s.v, "N16", "0.3.0", 300, 400, true));
-  REQUIRE(!s.update.allowed(s.v, "N16", "0.3.1", 500, 400, true));
-  REQUIRE(!s.update.allowed(s.v, "N16", "0.3.1", 300, 400, false));
+  REQUIRE(s.update.allowed(s.v, "N16", "0.4.1", 300, 400, true));
+  REQUIRE(!s.update.allowed(s.v, "N8", "0.4.1", 300, 400, true));
+  REQUIRE(!s.update.allowed(s.v, "N16", "0.4.0", 300, 400, true));
+  REQUIRE(!s.update.allowed(s.v, "N16", "0.4.1", 500, 400, true));
+  REQUIRE(!s.update.allowed(s.v, "N16", "0.4.1", 300, 400, false));
   s.v.put(speed, 1);
   REQUIRE(!s.update.safe(s.v));
   s.update.pending = true;
@@ -300,6 +302,82 @@ static void endurance() {
   REQUIRE(s.history.events.used <= 24);
   REQUIRE(s.history.events.overflow > 0);
 }
+static void configurationDamage() {
+  Record<Settings> a{1, {}}, b{2, {}};
+  Settings result;
+  a.body.tank = 45;
+  a.seal();
+  b.body.tank = 0;
+  b.seal();
+  REQUIRE(recoverSettings(a, b, result) == &a);
+  REQUIRE(result.tank == 45);
+  b.body.tank = 55;
+  b.body.schema = 1;
+  b.seal();
+  REQUIRE(recoverSettings(a, b, result) == &b);
+  REQUIRE(result.valid() && result.tank == 55);
+  b.body.offset = 12;
+  a.sum ^= 1;
+  REQUIRE(!recoverSettings(a, b, result));
+}
+static void memoryAndTransfer() {
+  REQUIRE(memoryHealthy(14000, 768));
+  REQUIRE(!memoryHealthy(13999, 800));
+  REQUIRE(!memoryHealthy(16000, 767));
+  REQUIRE(chunkAllowed(160, 160, 40, 200));
+  REQUIRE(!chunkAllowed(160, 160, 41, 200));
+  REQUIRE(!chunkAllowed(160, 0, 40, 200));
+  REQUIRE(!chunkAllowed(0, 0, SIZE_MAX, 200));
+  REQUIRE(!transferExpired(false, 29, true));
+  REQUIRE(transferExpired(false, 30, true));
+  REQUIRE(transferExpired(true, 1, true));
+  REQUIRE(transferExpired(false, 1, false));
+  REQUIRE(!transferComplete(true, false, 200, 200));
+  REQUIRE(!transferComplete(true, true, 199, 200));
+  REQUIRE(!transferComplete(false, true, 200, 200));
+  REQUIRE(transferComplete(true, true, 200, 200));
+}
+static void outages() {
+  REQUIRE(!strcmp(simIssue("+CPIN: SIM PUK"), "sim_puk"));
+  REQUIRE(!strcmp(simIssue("+CPIN: SIM PIN"), "sim_pin"));
+  REQUIRE(!strcmp(simIssue("+CME ERROR: SIM not inserted"), "sim_missing"));
+  REQUIRE(!simIssue("+CPIN: READY"));
+  REQUIRE(!networkIssue(5) && !networkIssue(1));
+  REQUIRE(!strcmp(networkIssue(3), "registration_denied"));
+  REQUIRE(!strcmp(endpointIssue(true, false, false), "dns_failed"));
+  REQUIRE(!strcmp(endpointIssue(false, true, false), "tls_failed"));
+  REQUIRE(
+      !strcmp(endpointIssue(false, false, false, 503), "server_unavailable"));
+  REQUIRE(!strcmp(endpointIssue(false, false, false, 403), "auth_rejected"));
+  SystemManager s;
+  s.boot("nova-1", "N16", "1", false);
+  Outage outage;
+  outage.report(s, "PPP", "dial_failed", 5);
+  outage.report(s, "PPP", "dial_failed", 7);
+  outage.report(s, "PPP", nullptr, 9);
+  REQUIRE(s.history.events.used == 3);
+  REQUIRE(s.history.events.at(2).ms == 4000 &&
+          s.history.events.at(2).recovered);
+}
+static void commandStages() {
+  SystemManager s;
+  s.boot("nova-1", "N16", "1", false);
+  s.tick(1, utc);
+  Command c{"status-1", "nova-1", "status", utc, utc + 10, true};
+  CommandTrace t;
+  REQUIRE(s.invoke(c, &t) == COMPLETED);
+  REQUIRE(t.count == 5 && t.stages[0] == RECEIVED &&
+          t.stages[1] == VALIDATING && t.stages[2] == ACCEPTED &&
+          t.stages[3] == EXECUTING && t.stages[4] == COMPLETED);
+  CommandTrace again;
+  REQUIRE(s.invoke(c, &again) == REJECTED);
+  REQUIRE(again.count == 3 && again.stages[2] == REJECTED);
+  s.v.put(engineLoad, 21, OBD);
+  s.v.set(diagnosticErrors, "P0300", OBD);
+  auto packet = s.v.compact();
+  REQUIRE(packet.find("\"load\":21") != string::npos &&
+          packet.find("P0300") != string::npos);
+}
 static void s3Profile() {
   for (int pin :
        {-2, 0,  3,  15, 16, 19, 20, 22, 25, 26, 27, 28, 29, 30, 31, 32,
@@ -317,6 +395,10 @@ int main() {
 #ifdef USE_UNITY
   UNITY_BEGIN();
 #endif
+  RUN_TEST(configurationDamage);
+  RUN_TEST(memoryAndTransfer);
+  RUN_TEST(outages);
+  RUN_TEST(commandStages);
   RUN_TEST(s3Profile);
   RUN_TEST(absentPeripherals);
   RUN_TEST(commands);

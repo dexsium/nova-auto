@@ -35,7 +35,7 @@ jobs:
           docker compose -f tools/simulator/compose.yml up -d
           python tests/integration/mqtt_check.py "$PWD/kit/nova-simulator"
           cd kit
-          printf '{"version":"0.3.0","commit":"%s","date":"%s","profile":"SIMULATION","platforms":["windows-x64","linux-x64"],"features":["loopback","mqtt-test","20 scenarios"]}\n' "$GITHUB_SHA" "$(date -u +%FT%TZ)" > manifest.json
+          printf '{"version":"0.4.0","commit":"%s","date":"%s","profile":"SIMULATION","platforms":["windows-x64","linux-x64"],"features":["loopback","mqtt-test","20 scenarios"]}\n' "$GITHUB_SHA" "$(date -u +%FT%TZ)" > manifest.json
           find . -type f ! -name SHA256SUMS.txt -printf '%P\0' | sort -z | xargs -0 sha256sum > SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
         with:

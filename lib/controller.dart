@@ -1,4 +1,6 @@
 import 'dart:async';
+import 'package:flutter/services.dart';
+import 'domain/diagnostics.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:latlong2/latlong.dart';
@@ -16,6 +18,20 @@ final provider = ChangeNotifierProvider<VehicleStateController>(
 );
 
 class VehicleStateController extends ChangeNotifier {
+  static const files = MethodChannel('nova/files');
+  Uint8List? photo;
+  Future<void> changePhoto(String op) async {
+    if (op == 'remove') {
+      await files.invokeMethod<bool>('remove');
+      photo = null;
+    } else {
+      final bytes = await files.invokeMethod<Uint8List>(op);
+      if (bytes == null) return;
+      photo = bytes;
+    }
+    if (!_closed) notifyListeners();
+  }
+
   final Json _demo;
   Json _device = {};
   bool _isDemo = true;
@@ -152,10 +168,15 @@ class VehicleStateController extends ChangeNotifier {
         logs.insert(0, {
           'type': alerts[e['code']] ?? -1,
           'remote': key,
+          'service': e['component'],
+          'reason': e['code'],
+          'durationMs': e['durationMs'],
           'read': false,
           'time': when.toLocal().toIso8601String(),
           'text': e['component'] == 'geofence' && e['zone'] is String
               ? "${e['code'] == 'zone_enter' ? 'Въезд в геозону' : 'Выезд из геозоны'} «${e['zone']}»"
+              : alerts.containsKey(e['code'])
+              ? events[alerts[e['code']]!]
               : [
                   e['component'],
                   e['code'],
@@ -171,6 +192,7 @@ class VehicleStateController extends ChangeNotifier {
         final last = v.lastUpdated;
         if (frame != null &&
             (viaCloud || last == null || !frame.lastUpdated!.isBefore(last))) {
+          preserveLocation(_device, frame.data);
           _device = {..._preserved(), ...frame.data};
         } else {
           _device['online'] = false;
@@ -196,6 +218,8 @@ class VehicleStateController extends ChangeNotifier {
       'logs',
       'trips',
       'history',
+      'faultHistory',
+      'localCommands',
       'address',
       'moduleName',
       'moduleId',
@@ -384,6 +408,9 @@ class VehicleStateController extends ChangeNotifier {
                  },
              ],
            } {
+    _demo['interval'] ??= 1;
+    _demo['limit'] ??= 1;
+    _demo['threshold'] ??= -15;
     _device = _newDevice(_demo);
     session = ModuleSession(
       radio ?? BluetoothRadio(),
@@ -393,17 +420,19 @@ class VehicleStateController extends ChangeNotifier {
     );
     _demo['updated'] ??= DateTime.now().toIso8601String();
   }
+  bool foreground = true;
+  void _tick() => mock.tick(
+    DateTime.now(),
+    allowAutomatic: foreground && pending == null && isDemo,
+  );
   void start() {
     if (!isDemo) {
       _reconnect();
       unawaited(_restoreCloud());
       return;
     }
-    mock.tick(DateTime.now());
-    timer = Timer.periodic(
-      const Duration(seconds: 1),
-      (_) => mock.tick(DateTime.now()),
-    );
+    _tick();
+    timer = Timer.periodic(const Duration(seconds: 1), (_) => _tick());
   }
 
   @override
@@ -414,17 +443,39 @@ class VehicleStateController extends ChangeNotifier {
     super.dispose();
   }
 
+  String get series =>
+      isDemo ? 'demo' : '${simulatedBoard ? 'bench' : 'device'}:$moduleId';
+  String? _lastMeasurement;
+  bool storageError = false;
   void save() {
+    if (_closed) return;
     if (isDemo && v.online) {
       d['seen'] = DateTime.now().toIso8601String();
       d['updated'] = d['seen'];
+    }
+    trackFaults(d, demo: isDemo);
+    final reading = v.reading<num>('volts');
+    if (v.online &&
+        reading.value != null &&
+        reading.updated != null &&
+        d['metadata']?['volts']?['fresh'] != false) {
+      final time = reading.updated!.millisecondsSinceEpoch ~/ 1000;
+      final key = '$series/$time/${reading.value}';
+      if (key != _lastMeasurement) {
+        _lastMeasurement = key;
+        repo?.record(series, time, reading.value!).catchError((Object _) {
+          storageError = true;
+        });
+      }
     }
     final h = d['history'] as List;
     if (d['volts'] != null && (h.isEmpty || h.last != d['volts'])) {
       h.add(d['volts']);
       if (h.length > 100) h.removeAt(0);
     }
-    repo?.save(snapshot());
+    repo?.save(snapshot()).catchError((Object _) {
+      storageError = true;
+    });
     notifyListeners();
   }
 
@@ -505,6 +556,64 @@ class VehicleStateController extends ChangeNotifier {
     save();
   }
 
+  void _archive(Command c, String channel) {
+    final history = (d['localCommands'] ??= []) as List;
+    history.insert(0, <String, dynamic>{
+      'op': c.action.name,
+      'steps': c.steps,
+      'channel': channel,
+      'status': c.status.name,
+      'sent': c.created.millisecondsSinceEpoch ~/ 1000,
+    });
+    if (history.length > 500) history.removeLast();
+  }
+
+  Future<void> refreshStatus() async {
+    final link = cloud, epoch = _epoch, id = moduleId;
+    if (isDemo || id == null || pending != null) {
+      throw const LinkError('Запрос сейчас недоступен.');
+    }
+    final connection = ConnectionManager.select(
+      ble: nearby ? session.transport : null,
+      cloud: link == null || simulatedBoard
+          ? null
+          : CloudVehicleTransport(
+              link,
+              () =>
+                  !_closed &&
+                  _epoch == epoch &&
+                  cloud == link &&
+                  moduleId == id,
+            ),
+    );
+    if (connection == null) {
+      throw const LinkError('Подключите Bluetooth или сервер.');
+    }
+    final local = connection.transport is BleVehicleTransport;
+    final cmd = Command(Op.status, id, DateTime.now());
+    pending = cmd;
+    notifyListeners();
+    try {
+      await VehicleCommandService(connection).submit(cmd);
+      if (cmd.error != null) throw LinkError(cmd.error!);
+      if (cmd.status != Delivery.done || _epoch != epoch || _closed) {
+        throw const LinkError('Нет подтверждения.');
+      }
+    } catch (_) {
+      if (![Delivery.rejected, Delivery.expired].contains(cmd.status)) {
+        cmd.status = Delivery.unknown;
+      }
+      rethrow;
+    } finally {
+      pending = null;
+      if (!_closed && epoch == _epoch) {
+        if (local) _archive(cmd, 'Bluetooth');
+        save();
+        if (!local) unawaited(sync());
+      }
+    }
+  }
+
   Future<String?> send(Op a) async {
     if (pending != null) return 'Команда выполняется';
     if (!isDemo) {
@@ -516,6 +625,7 @@ class VehicleStateController extends ChangeNotifier {
     pending = c;
     try {
       await _demoCommands.submit(c);
+      _archive(c, 'Демо');
       return c.error;
     } finally {
       pending = null;
@@ -527,6 +637,7 @@ class VehicleStateController extends ChangeNotifier {
     if (isDemo) return;
     final wasOnline = v.online;
     final previous = _device;
+    preserveLocation(previous, state.data);
     _device = {
       ..._preserved(),
       'address': p.address,
@@ -592,6 +703,10 @@ class VehicleStateController extends ChangeNotifier {
     _stop();
     await session.close();
     session.devices.clear();
+    if (id != null) {
+      await repo?.clearVoltage('bench:$id');
+      await repo?.clearVoltage('device:$id');
+    }
     _device = _newDevice(_device);
     save();
   }
@@ -606,8 +721,9 @@ class VehicleStateController extends ChangeNotifier {
   }
 
   void resume() {
+    foreground = true;
     if (isDemo) {
-      mock.tick(DateTime.now());
+      _tick();
     } else if (viaCloud) {
       unawaited(sync());
     } else if (v.online &&

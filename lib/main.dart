@@ -19,6 +19,11 @@ Future<void> main() async {
     repository: store,
     notifications: notifications,
   )..start();
+  try {
+    await controller.changePhoto('read');
+  } catch (_) {
+    /* Optional local image. */
+  }
   runApp(
     ProviderScope(
       overrides: [provider.overrideWith((_) => controller)],
@@ -59,6 +64,7 @@ class _NovaState extends ConsumerState<Nova> with WidgetsBindingObserver {
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     final c = ref.read(provider);
+    c.foreground = state == AppLifecycleState.resumed;
     if (state == AppLifecycleState.paused && c.d['pin'] == true) {
       setState(() => locked = true);
     }
@@ -88,21 +94,23 @@ class _NovaState extends ConsumerState<Nova> with WidgetsBindingObserver {
       children: [
         Offstage(offstage: locked, child: child),
         if (locked)
-          Scaffold(
-            body: Center(
-              child: Padding(
-                padding: const EdgeInsets.all(40),
-                child: TextField(
-                  obscureText: true,
-                  keyboardType: TextInputType.number,
-                  decoration: const InputDecoration(
-                    labelText: 'PIN • Nova Auto',
+          Overlay.wrap(
+            child: Scaffold(
+              body: Center(
+                child: Padding(
+                  padding: const EdgeInsets.all(40),
+                  child: TextField(
+                    obscureText: true,
+                    keyboardType: TextInputType.number,
+                    decoration: const InputDecoration(
+                      labelText: 'PIN • Nova Auto',
+                    ),
+                    onSubmitted: (value) async {
+                      if (await secure.read(key: 'pin') == value && mounted) {
+                        setState(() => locked = false);
+                      }
+                    },
                   ),
-                  onSubmitted: (value) async {
-                    if (await secure.read(key: 'pin') == value && mounted) {
-                      setState(() => locked = false);
-                    }
-                  },
                 ),
               ),
             ),
@@ -118,7 +126,19 @@ class Garage extends ConsumerStatefulWidget {
   ConsumerState<Garage> createState() => _GarageState();
 }
 
-class _GarageState extends ConsumerState<Garage> {
+class _GarageState extends ConsumerState<Garage>
+    with SingleTickerProviderStateMixin {
+  late final transition = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 220),
+    value: 1,
+  );
+  @override
+  void dispose() {
+    transition.dispose();
+    super.dispose();
+  }
+
   int get tab => ref.watch(tabIndexProvider);
   final seen = {0};
   static const names = ['Авто', 'Карта', 'Поездки', 'Диагностика', 'Настройки'];
@@ -152,18 +172,32 @@ class _GarageState extends ConsumerState<Garage> {
               ),
             ),
           Expanded(
-            child: IndexedStack(
-              index: tab,
-              children: [
-                for (final (i, page) in const <Widget>[
-                  Dashboard(),
-                  CarMap(),
-                  Trips(),
-                  Diagnostics(),
-                  Settings(),
-                ].indexed)
-                  seen.contains(i) ? page : const SizedBox(),
-              ],
+            child: FadeTransition(
+              opacity: transition.drive(Tween<double>(begin: .55, end: 1)),
+              child: SlideTransition(
+                position: transition.drive(
+                  Tween<Offset>(
+                    begin: const Offset(0, .018),
+                    end: Offset.zero,
+                  ).chain(CurveTween(curve: Curves.easeOut)),
+                ),
+                child: IndexedStack(
+                  index: tab,
+                  children: [
+                    for (final (i, page) in const <Widget>[
+                      Dashboard(),
+                      CarMap(),
+                      Trips(),
+                      Diagnostics(),
+                      Settings(),
+                    ].indexed)
+                      TickerMode(
+                        enabled: i == tab,
+                        child: seen.contains(i) ? page : const SizedBox(),
+                      ),
+                  ],
+                ),
+              ),
             ),
           ),
           SizedBox(
@@ -175,6 +209,10 @@ class _GarageState extends ConsumerState<Garage> {
                     flex: i == 3 ? 13 : 10,
                     child: InkWell(
                       onTap: () => setState(() {
+                        if (i != ref.read(tabIndexProvider) &&
+                            !MediaQuery.disableAnimationsOf(context)) {
+                          transition.forward(from: 0);
+                        }
                         seen.add(i);
                         ref.read(tabIndexProvider.notifier).state = i;
                       }),

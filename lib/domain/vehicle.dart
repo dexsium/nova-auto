@@ -35,10 +35,19 @@ class Command {
   final DateTime created;
   late final id = '${created.microsecondsSinceEpoch}-${sequence++}';
   late final expires = created.add(const Duration(seconds: 10));
-  Delivery status = Delivery.created;
+  final List<Json> steps = [];
+  Delivery _status = Delivery.created;
+  Delivery get status => _status;
+  set status(Delivery s) {
+    _status = s;
+    steps.add({'status': s.name, 'at': DateTime.now().millisecondsSinceEpoch});
+  }
+
   DateTime? receipt, result;
   String? error;
-  Command(this.action, this.vehicleId, this.created);
+  Command(this.action, this.vehicleId, this.created) {
+    steps.add({'status': 'created', 'at': created.millisecondsSinceEpoch});
+  }
 }
 
 const doors = [
@@ -139,6 +148,11 @@ class VehicleState {
     'range': 385,
     'brake': true,
     'sat': 12,
+    'fix': true,
+    'intake': -13,
+    'load': 0,
+    'throttle': 0,
+    'rate': 0,
     'heading': 45,
     'accuracy': 7,
     'network': '4G',
@@ -206,8 +220,10 @@ class VehicleState {
   int? get satellites => data['sat'];
   String? get firmwareVersion => data['firmware'];
   List<String> get diagnosticErrors => [
-    if (data['fault'] == true) 'P0300',
-    if (data['transFault'] == true) 'P0700',
+    if (data['codes'] is List) ...(data['codes'] as List).whereType<String>(),
+    if (data['fault'] == true) data['transport'] == 'demo' ? 'P0300' : 'ENGINE',
+    if (data['transFault'] == true)
+      data['transport'] == 'demo' ? 'P0700' : 'AT',
   ];
   String get vehicleId => data['id'];
   bool get online => data['online'] == true;

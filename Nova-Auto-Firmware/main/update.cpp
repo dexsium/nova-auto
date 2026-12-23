@@ -7,6 +7,7 @@
 #include "mbedtls/base64.h"
 #include "mbedtls/pk.h"
 #include "mbedtls/sha256.h"
+#include "recovery.hpp"
 #include "runtime.hpp"
 namespace nova {
 void confirmBoot(bool ok) {
@@ -114,9 +115,9 @@ static bool verify(const string &payload, const string &signature) {
     if (err != ESP_ERR_HTTPS_OTA_IN_PROGRESS)
       break;
   }
-  valid = valid && err == ESP_OK &&
-          esp_https_ota_is_complete_data_received(h) &&
-          esp_https_ota_get_image_len_read(h) == len;
+  valid = valid && transferComplete(err == ESP_OK,
+                                    esp_https_ota_is_complete_data_received(h),
+                                    esp_https_ota_get_image_len_read(h), len);
   mbedtls_sha256_context ctx;
   mbedtls_sha256_init(&ctx);
   uint8_t block[1024], digest[32];
@@ -276,7 +277,7 @@ bool finishIncoming() {
 void expireTransfer(bool disconnected) {
   Guard l(transfer);
   if ((rx.running || !rx.manifest.empty()) &&
-      (disconnected || seconds() - rx.touched >= 30 || !readyForWrite()))
+      transferExpired(disconnected, seconds() - rx.touched, readyForWrite()))
     cancelIncoming();
 }
 bool otaPacket(const uint8_t *b, size_t n) {
@@ -310,7 +311,7 @@ bool otaPacket(const uint8_t *b, size_t n) {
   if (b[0] == 4 && n > 5) {
     const uint32_t pos = (uint32_t(b[1]) << 24) | (uint32_t(b[2]) << 16) |
                          (uint32_t(b[3]) << 8) | b[4];
-    if (rx.offset != pos || rx.offset + n - 5 > rx.len ||
+    if (!chunkAllowed(rx.offset, pos, n - 5, rx.len) ||
         esp_ota_write(rx.handle, b + 5, n - 5) != ESP_OK)
       return cancelIncoming();
     rx.offset += n - 5;
@@ -318,7 +319,8 @@ bool otaPacket(const uint8_t *b, size_t n) {
     sys.update.percent = int(rx.offset * 99 / rx.len);
     return true;
   }
-  if (b[0] == 5 && n == 1 && rx.offset == rx.len)
+  if (b[0] == 5 && n == 1 &&
+      transferComplete(rx.running, readyForWrite(), rx.offset, rx.len))
     return finishIncoming();
   return cancelIncoming();
 }

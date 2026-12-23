@@ -1,4 +1,4 @@
-# Nova Auto Firmware 0.3.0
+# Nova Auto Firmware 0.4.0
 
 [Основная плата ESP32-S3-DevKitC-1 N16R8, схема и сборка](docs/S3_N16R8.md). Поддержка ESP32 сохранена через явный профиль CLASSIC.
 

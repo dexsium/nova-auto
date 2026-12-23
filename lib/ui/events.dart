@@ -1,12 +1,13 @@
 import 'common.dart';
-import 'dart:math';
+import 'history.dart';
+import '../domain/diagnostics.dart';
 
 class Diagnostics extends ConsumerWidget {
   const Diagnostics({super.key});
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final c = ref.watch(provider), d = c.d;
-    final h = (d['history'] as List).whereType<num>().toList();
+
     final units = Units(d);
     final voltage = c.v.batteryVoltage;
     final updated = c.v.lastUpdated;
@@ -35,7 +36,10 @@ class Diagnostics extends ConsumerWidget {
               'Обороты': metric(c.v.rpm, 'об/мин'),
               'Скорость': units.speed(c.v.speed),
               'Напряжение': voltage == null ? '—' : '${decimal(voltage)} В',
-              if (c.isDemo) 'Нагрузка • впуск • дроссель': '—',
+              'Нагрузка': metric(d['load'], '%'),
+              'Температура впуска': units.temperature(d['intake']),
+              'Дроссель': metric(d['throttle'], '%'),
+              'Расход': d['rate'] == null ? '—' : '${units.fuel(d['rate'])}/ч',
             },
           ),
           (
@@ -44,6 +48,7 @@ class Diagnostics extends ConsumerWidget {
               'Температура масла': units.temperature(
                 c.v.transmissionTemperature,
               ),
+              'Движение': units.speed(c.v.speed),
               'Селектор': c.v.gearPosition ?? '—',
               'Передача': (c.v.currentGear ?? 0) == 0
                   ? '—'
@@ -67,10 +72,26 @@ class Diagnostics extends ConsumerWidget {
               },
             ),
           (
-            'Аккумулятор',
+            'GPS',
             {
-              'Минимум': h.isEmpty ? '—' : '${decimal(h.reduce(min))} В',
-              'Максимум': h.isEmpty ? '—' : '${decimal(h.reduce(max))} В',
+              'Фиксация': d['fix'] == true && c.v.online
+                  ? 'Есть'
+                  : d['lat'] != null
+                  ? 'Последняя точка'
+                  : d['fix'] == false
+                  ? 'Нет'
+                  : '—',
+              'Спутники': metric(d['sat'], ''),
+              'Точность': metric(d['accuracy'], 'м'),
+              'Время точки': d['lat'] == null
+                  ? '—'
+                  : stamp(
+                      c.v
+                          .reading<num>('lat')
+                          .updated
+                          ?.toLocal()
+                          .toIso8601String(),
+                    ),
             },
           ),
         ])
@@ -91,15 +112,12 @@ class Diagnostics extends ConsumerWidget {
                         ],
                       ),
                     ),
-                  if (name == 'Аккумулятор' && h.isNotEmpty)
-                    CustomPaint(
-                      size: const Size(double.infinity, 55),
-                      painter: Chart(h),
-                    ),
                 ],
               ),
             ),
           ),
+        PowerHistory(key: ValueKey('${c.series}/${c.cloud?.host}')),
+        const SizedBox(height: 12),
         if (!c.isDemo && updated != null)
           ExpansionTile(
             title: const Text('Время показаний'),
@@ -154,27 +172,32 @@ class Diagnostics extends ConsumerWidget {
             ],
           ),
         const Text('Ошибки и предупреждения • только чтение'),
-        if (fault == false && transmissionFault == false)
+        if (fault == false && transmissionFault == false ||
+            d['codes'] is List &&
+                d['codes'].isEmpty &&
+                fault != true &&
+                transmissionFault != true)
           const ListTile(title: Text('Активных ошибок нет')),
-        if (fault == null && transmissionFault == null)
+        if (fault == null && transmissionFault == null && d['codes'] == null)
           const ListTile(title: Text('Модуль не передал данные об ошибках')),
-        if (fault == null && transmissionFault != null)
-          const ListTile(title: Text('Нет данных об ошибках двигателя')),
-        if (transmissionFault == null && fault != null)
-          const ListTile(title: Text('Нет данных об ошибках АКПП')),
-        if (!c.isDemo && fault == true)
-          const ListTile(title: Text('Ошибка двигателя')),
-        if (!c.isDemo && transmissionFault == true)
-          const ListTile(title: Text('Ошибка АКПП')),
-        if (c.isDemo && fault == true)
-          const ListTile(
-            title: Text('P0300 • Пропуски зажигания'),
-            subtitle: Text('Обнаружены пропуски в нескольких цилиндрах'),
-          ),
-        if (c.isDemo && transmissionFault == true)
-          const ListTile(
-            title: Text('P0700 • АКПП'),
-            subtitle: Text('Блок управления трансмиссией сообщил об ошибке'),
+        for (final row in (d['faultHistory'] as List? ?? []).whereType<Json>())
+          Card(
+            child: ListTile(
+              leading: Icon(
+                row['end'] == null ? Icons.warning_amber : Icons.history,
+                color: row['end'] == null ? amber : muted,
+              ),
+              title: Text(
+                "${row['code']} • ${descriptions[row['code']] ?? 'Код производителя. См. документацию автомобиля'}",
+              ),
+              subtitle: Text(
+                "${stamp(row['start'])}  •  ${row['end'] != null
+                    ? 'Завершено ${stamp(row['end'])}'
+                    : c.v.online && c.v.diagnosticErrors.contains(row['code'])
+                    ? 'Активна'
+                    : 'Последнее наблюдение'}",
+              ),
+            ),
           ),
         for (final e in d['logs'])
           if ([8, 9, 15].contains(e['type']))
@@ -182,33 +205,6 @@ class Diagnostics extends ConsumerWidget {
       ],
     );
   }
-}
-
-class Chart extends CustomPainter {
-  final List<num> h;
-  Chart(this.h);
-  @override
-  void paint(Canvas canvas, Size size) {
-    final path = Path();
-    for (int i = 0; i < max(2, h.length); i++) {
-      final y = size.height * (1 - h[min(i, h.length - 1)] / 18);
-      if (i == 0) {
-        path.moveTo(0, y);
-      } else {
-        path.lineTo(i * size.width / max(1, h.length - 1), y);
-      }
-    }
-    canvas.drawPath(
-      path,
-      Paint()
-        ..color = cyan
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 2,
-    );
-  }
-
-  @override
-  bool shouldRepaint(Chart old) => true;
 }
 
 class EventsPage extends ConsumerStatefulWidget {

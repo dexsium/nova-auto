@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'common.dart';
 import 'controls.dart';
 import 'package:go_router/go_router.dart';
@@ -81,32 +82,35 @@ class Dashboard extends ConsumerWidget {
                               child: Stack(
                                 fit: StackFit.expand,
                                 children: [
-                                  for (final part in [
-                                    'base',
-                                    'shadow',
-                                    'reflection',
-                                    'headlights',
-                                    'headlight_glow',
-                                  ])
-                                    AnimatedOpacity(
-                                      opacity:
-                                          part.startsWith('head') &&
-                                              d['lights'] != true
-                                          ? 0
-                                          : 1,
-                                      duration: Duration(
-                                        milliseconds:
-                                            MediaQuery.disableAnimationsOf(
-                                              context,
-                                            )
+                                  if (c.photo != null)
+                                    Image.memory(c.photo!, fit: BoxFit.cover)
+                                  else
+                                    for (final part in [
+                                      'base',
+                                      'shadow',
+                                      'reflection',
+                                      'headlights',
+                                      'headlight_glow',
+                                    ])
+                                      AnimatedOpacity(
+                                        opacity:
+                                            part.startsWith('head') &&
+                                                d['lights'] != true
                                             ? 0
-                                            : 500,
+                                            : 1,
+                                        duration: Duration(
+                                          milliseconds:
+                                              MediaQuery.disableAnimationsOf(
+                                                context,
+                                              )
+                                              ? 0
+                                              : 500,
+                                        ),
+                                        child: Image.asset(
+                                          '$assets$part.webp',
+                                          fit: BoxFit.fill,
+                                        ),
                                       ),
-                                      child: Image.asset(
-                                        '$assets$part.webp',
-                                        fit: BoxFit.fill,
-                                      ),
-                                    ),
                                 ],
                               ),
                             ),
@@ -294,45 +298,48 @@ class Dashboard extends ConsumerWidget {
                     child: Column(
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
-                        label(
-                          !demo && !v.online
-                              ? (c.moduleId == null
-                                    ? 'Модуль не подключён'
-                                    : 'Нет связи с модулем')
-                              : !v.online
-                              ? 'Нет связи с автомобилем'
-                              : start
-                              ? (c.pending!.receipt == null
-                                    ? 'Отправка команды…'
-                                    : 'Запуск двигателя…')
-                              : stop
-                              ? 'Остановка двигателя…'
-                              : run
-                              ? '●  Двигатель работает'
-                              : err
-                              ? 'Не удалось запустить двигатель'
-                              : v.engine == Engine.unknown
-                              ? (demo
-                                    ? 'Состояние неизвестно'
-                                    : 'Двигатель • нет данных')
-                              : v.engine == Engine.starting ||
-                                    v.engine == Engine.sending
-                              ? 'Запуск двигателя…'
-                              : v.engine == Engine.stopping
-                              ? 'Остановка двигателя…'
-                              : 'Двигатель выключен',
-                          17,
-                          !v.online
-                              ? muted
-                              : start || stop
-                              ? amber
-                              : run
-                              ? green
-                              : err
-                              ? red
-                              : Colors.white,
-                          run ? FontWeight.w600 : FontWeight.normal,
-                        ),
+                        if (run && v.online && !start && !stop)
+                          _RunningIndicator(key: ValueKey(status))
+                        else
+                          label(
+                            !demo && !v.online
+                                ? (c.moduleId == null
+                                      ? 'Модуль не подключён'
+                                      : 'Нет связи с модулем')
+                                : !v.online
+                                ? 'Нет связи с автомобилем'
+                                : start
+                                ? (c.pending!.receipt == null
+                                      ? 'Отправка команды…'
+                                      : 'Запуск двигателя…')
+                                : stop
+                                ? 'Остановка двигателя…'
+                                : run
+                                ? '●  Двигатель работает'
+                                : err
+                                ? 'Не удалось запустить двигатель'
+                                : v.engine == Engine.unknown
+                                ? (demo
+                                      ? 'Состояние неизвестно'
+                                      : 'Двигатель • нет данных')
+                                : v.engine == Engine.starting ||
+                                      v.engine == Engine.sending
+                                ? 'Запуск двигателя…'
+                                : v.engine == Engine.stopping
+                                ? 'Остановка двигателя…'
+                                : 'Двигатель выключен',
+                            17,
+                            !v.online
+                                ? muted
+                                : start || stop
+                                ? amber
+                                : run
+                                ? green
+                                : err
+                                ? red
+                                : Colors.white,
+                            run ? FontWeight.w600 : FontWeight.normal,
+                          ),
                         if (!v.online && d['updated'] != null)
                           label(
                             'Последние данные • ${stamp(d['updated'])}',
@@ -464,6 +471,61 @@ class Dashboard extends ConsumerWidget {
   }
 }
 
+class _RunningIndicator extends StatefulWidget {
+  const _RunningIndicator({super.key});
+  @override
+  State<_RunningIndicator> createState() => _RunningIndicatorState();
+}
+
+class _RunningIndicatorState extends State<_RunningIndicator> {
+  Timer? timer;
+  bool dim = false;
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    timer?.cancel();
+    dim = false;
+    if (!MediaQuery.disableAnimationsOf(context) &&
+        TickerMode.valuesOf(context).enabled) {
+      timer = Timer.periodic(
+        const Duration(milliseconds: 1050),
+        (_) => setState(() => dim = !dim),
+      );
+    }
+  }
+
+  @override
+  void dispose() {
+    timer?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => TweenAnimationBuilder<double>(
+    tween: Tween(end: dim ? 0.4 : 1.0),
+    duration: const Duration(milliseconds: 700),
+    builder: (context, a, _) => FittedBox(
+      fit: BoxFit.scaleDown,
+      child: Text.rich(
+        TextSpan(
+          children: [
+            TextSpan(
+              text: '●',
+              style: TextStyle(color: green.withValues(alpha: a)),
+            ),
+            const TextSpan(text: '  Двигатель работает'),
+          ],
+        ),
+        style: const TextStyle(
+          fontSize: 17,
+          color: green,
+          fontWeight: FontWeight.w600,
+        ),
+      ),
+    ),
+  );
+}
+
 class TelemetryCard extends StatelessWidget {
   final VehicleState v;
   const TelemetryCard(this.v, {super.key});
@@ -482,10 +544,23 @@ class TelemetryCard extends StatelessWidget {
         : cyan;
     final units = Units(d);
     String temp(num? t) => units.temperature(t, signed: true);
-    Widget metric(String s, String title, bool bad) => Expanded(
+    Widget metric(String s, String title, bool bad, [num? degrees]) => Expanded(
       child: Column(
         children: [
-          label(s, 20, bad ? red : Colors.white, FontWeight.w600),
+          if (degrees == null || MediaQuery.disableAnimationsOf(context))
+            label(s, 20, bad ? red : Colors.white, FontWeight.w600)
+          else
+            TweenAnimationBuilder<double>(
+              tween: Tween(end: degrees.toDouble()),
+              duration: const Duration(milliseconds: 460),
+              curve: Curves.easeOut,
+              builder: (_, value, child) => label(
+                temp(value),
+                20,
+                bad ? red : Colors.white,
+                FontWeight.w600,
+              ),
+            ),
           label(title, 13, muted),
         ],
       ),
@@ -538,9 +613,14 @@ class TelemetryCard extends StatelessWidget {
           IntrinsicHeight(
             child: Row(
               children: [
-                metric(temp(d['temp']), 'Двигатель', (d['temp'] ?? 0) > 105),
+                metric(
+                  temp(d['temp']),
+                  'Двигатель',
+                  (d['temp'] ?? 0) > 105,
+                  d['temp'],
+                ),
                 const VerticalDivider(),
-                metric(temp(d['inside']), 'Салон', false),
+                metric(temp(d['inside']), 'Салон', false, d['inside']),
                 const VerticalDivider(),
                 metric(
                   d['volts'] == null ? '—' : '${decimal(d['volts'])} В',

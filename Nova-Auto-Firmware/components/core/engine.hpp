@@ -185,11 +185,20 @@ struct MockAlarmAdapter final : AlarmAdapter {
   void tick(VehicleState &) override;
   void stop(VehicleState &);
 };
+struct CommandTrace {
+  std::array<Delivery, 5> stages{};
+  size_t count = 0;
+  void add(Delivery stage) {
+    if (count < stages.size())
+      stages[count++] = stage;
+  }
+};
 struct CommandManager {
   Ring<string, 64> seen;
   std::atomic_flag lock = ATOMIC_FLAG_INIT;
   Delivery phase = RECEIVED;
-  Delivery apply(VehicleState &, AlarmAdapter &, const Command &);
+  Delivery apply(VehicleState &, AlarmAdapter &, const Command &,
+                 CommandTrace *trace = nullptr);
 };
 struct UpdateManager {
   bool pending = false, rollback = false;
@@ -225,7 +234,7 @@ struct SystemManager {
             bool sim);
   void tick(Sec now, Sec utc, bool linked = false);
   void scenario(int n);
-  Delivery invoke(const Command &cmd);
+  Delivery invoke(const Command &cmd, CommandTrace *trace = nullptr);
 };
 struct MockModem {
   static void set(VehicleState &v, bool up);
