@@ -45,6 +45,8 @@ jobs:
           cd Nova-Auto-Firmware
           g++ -std=c++17 -O2 -Icomponents/core components/core/*.cpp tools/simulator/host.cpp -o /tmp/nova-simulator
           python tests/integration/check_boot.py --self-test
+          python tests/hardware/bench_report.py self-test
+          python tests/hardware/record_s3.py --self-test
           python tests/integration/contract.py /tmp/nova-simulator
           cd ..
           flutter pub get
