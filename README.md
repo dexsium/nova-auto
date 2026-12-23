@@ -4,7 +4,7 @@
 
 ## Nova Auto Firmware 0.3.0
 
-Основная плата — [ESP32-S3-DevKitC-1 N16R8](Nova-Auto-Firmware/docs/S3_N16R8.md). Для неё используйте только комплект S3-N16R8. Сборки CLASSIC 16/8/4 МБ предназначены для ESP32-WROOM-32E. [Установка и первый запуск](Nova-Auto-Firmware/docs/INSTALLATION.md) · [Сопряжение BLE](Nova-Auto-Firmware/docs/BLE.md) · [Сервер и APNs](server/README_RU.md) · [Контроль стенда](Nova-Auto-Firmware/tests/hardware/MEASUREMENTS.md) · [Архив отчёта 0.2.0](RELEASE_0.2.0.md) · [Архив отчёта 0.1.0](FIRMWARE_REPORT.md).
+Основная плата — [ESP32-S3-DevKitC-1 N16R8](Nova-Auto-Firmware/docs/S3_N16R8.md). Для неё используйте только комплект S3-N16R8. Сборки CLASSIC 16/8/4 МБ предназначены для ESP32-WROOM-32E. [Установка и первый запуск](Nova-Auto-Firmware/docs/INSTALLATION.md) · [Сопряжение BLE](Nova-Auto-Firmware/docs/BLE.md) · [Сервер и APNs](server/README_RU.md) · [Контроль стенда](Nova-Auto-Firmware/tests/hardware/MEASUREMENTS.md) · [Результаты 0.3.0 и ссылки на образы](RELEASE_0.3.0.md) · [Архив отчёта 0.2.0](RELEASE_0.2.0.md) · [Архив отчёта 0.1.0](FIRMWARE_REPORT.md).
 
 После команды pair на плате используйте «Подключить модуль → Найти модуль». Затем откройте «Настройки модуля» для настройки APN, привязки сервера и проверки датчиков. Для поездок и удалённой связи нужны сервер и проверенный модем. Управление охраной и двигателем возможно только в деморежиме.
 
