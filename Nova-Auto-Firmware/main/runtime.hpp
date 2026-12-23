@@ -21,7 +21,7 @@ constexpr bool simulated = false;
     NOVA_FLASH != 16
 #error "ESP32-S3 N16R8 requires 16MB flash and Octal PSRAM with boot test"
 #endif
-constexpr auto &board = s3::name;
+inline constexpr auto &board = s3::name;
 #elif NOVA_FLASH == 16
 constexpr char board[] = "ESP32-WROOM-32E-N16";
 #elif NOVA_FLASH == 8
