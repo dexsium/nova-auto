@@ -1,0 +1,20 @@
+{
+  "name": "nova-auto-server",
+  "version": "0.2.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.19.0"
+  },
+  "scripts": {
+    "start": "node api.mjs",
+    "test": "node --test test.mjs"
+  },
+  "dependencies": {
+    "aedes": "2.2.0",
+    "ajv": "8.20.0"
+  },
+  "devDependencies": {
+    "mqtt": "5.18.1"
+  }
+}
